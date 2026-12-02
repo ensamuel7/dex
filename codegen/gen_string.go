@@ -240,8 +240,46 @@ func (g *Generator) genStringConcat(out *strings.Builder, expr *ast.BinaryExpr) 
 	out.WriteString(fmt.Sprintf("DexStringBuilder* %s = dex_sb_new(); ", sbTmp))
 	g.inlineUnwindPush(out, mark, sbTmp)
 
+	// Operands are evaluated left to right. A call whose result is hoisted to
+	// the statement's prelude, as list() in list().len() is so it can be
+	// released, would otherwise run before a call left in place to its left:
+	// "a " + list().len() + " " + clear() + " " + list().len() read the list
+	// twice before clearing it. So when two operands make calls, each one that
+	// does is evaluated into the prelude, in order.
+	calls := 0
+	for _, op := range operands {
+		if containsCall(op) {
+			calls++
+		}
+	}
+	ordered := calls >= 2 && g.hoistingEnabled()
+
 	// Append each operand, handling both string and non-string types
 	for _, op := range operands {
+		if ordered && containsCall(op) {
+			typ := g.typeOfExpr(op)
+			if g.isStringExpr(op) || ast.IsHeapType(typ) {
+				var val strings.Builder
+				g.genBorrowed(&val, op)
+				if g.isStringExpr(op) {
+					out.WriteString(fmt.Sprintf("dex_sb_append_str(%s, %s); ", sbTmp, val.String()))
+				} else {
+					g.genAppendToSB(out, sbTmp, val.String(), typ)
+				}
+				continue
+			}
+			savedPrelude := g.stmtPrelude
+			g.stmtPrelude = &strings.Builder{}
+			var val strings.Builder
+			g.genExpr(&val, op)
+			nested := g.stmtPrelude.String()
+			g.stmtPrelude = savedPrelude
+			tmp := g.nextTemp()
+			g.stmtPrelude.WriteString(nested)
+			g.stmtPrelude.WriteString(fmt.Sprintf("%s %s = %s; ", g.cType(typ), tmp, val.String()))
+			g.genAppendToSB(out, sbTmp, tmp, typ)
+			continue
+		}
 		if g.isStringExpr(op) {
 			tmpName := g.nextTemp()
 			out.WriteString(fmt.Sprintf("DexString* %s = ", tmpName))

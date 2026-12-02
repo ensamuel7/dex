@@ -1,0 +1,31 @@
+import "fmt"
+
+let items: int[] = [1, 2]
+let log: string[] = []
+
+fn list(): int[] {
+    return items[:]
+}
+
+fn clear(): int {
+    let n: int = items.len()
+    items = []
+    return n
+}
+
+fn mark(s: string): string {
+    log.push(s)
+    return s.toUpper()
+}
+
+fn main(): void {
+    let s: string = "before " + list().len() + ", cleared " + clear() + ", after " + list().len()
+    assert(s == "before 2, cleared 2, after 0")
+
+    // Strings minted by calls, interleaved with scalar calls.
+    let t: string = mark("a") + "-" + log.len() + "-" + mark("b") + "-" + log.len()
+    assert(t == "A-1-B-2")
+    assert(log[0] == "a" && log[1] == "b")
+
+    fmt.println(s)
+}

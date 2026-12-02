@@ -235,12 +235,14 @@ func (g *Generator) genWebCall(out *strings.Builder, e *ast.CallExpr) bool {
 		case "requestWith":
 			// The options struct is scalars only, so it is passed by value with
 			// no reference to take: nothing in it is heap-managed.
+			// The body goes as the string itself, so the runtime sends its
+			// length and not up to its first NUL: a binary upload is whole.
 			out.WriteString("dex_http_request_opts(")
 			g.genStringArg(out, e.Args[0])
 			out.WriteString(", ")
 			g.genStringArg(out, e.Args[1])
 			out.WriteString(", ")
-			g.genStringArg(out, e.Args[2])
+			g.genBorrowed(out, e.Args[2])
 			out.WriteString(", ")
 			g.genStringArg(out, e.Args[3])
 			out.WriteString(", ")

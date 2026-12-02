@@ -3476,7 +3476,8 @@ static struct curl_slist* dex_http_header_list(const char* headers) {
     return hdr_list;
 }
 
-static Dex_HttpResponse dex_http_request_impl(const char* method, const char* url, const char* body, const char* headers, const Dex_HttpOptions* opts) {
+/* body_len is the body's length, or -1 to take it as a C string. */
+static Dex_HttpResponse dex_http_request_impl(const char* method, const char* url, const char* body, long body_len, const char* headers, const Dex_HttpOptions* opts) {
     CURL* curl = curl_easy_init();
     if (!curl) return dex_http_resp_failed("could not initialise the http client");
 
@@ -3498,10 +3499,22 @@ static Dex_HttpResponse dex_http_request_impl(const char* method, const char* ur
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buf);
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, dex_http_header_cb);
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, &hbuf);
-    curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
+    /* HEAD as a custom method left curl waiting for the body the response's
+       Content-Length promised, which a HEAD response never sends, so every
+       HEAD ended in a timeout. NOBODY is curl's HEAD. */
+    if (strcmp(method, "HEAD") == 0) {
+        curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+    } else {
+        curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
+    }
     dex_http_apply_opts(curl, opts);
 
-    if (body && body[0] != '\0') {
+    /* With a length the body is sent whole, NUL bytes included: an image
+       uploaded to a bucket was cut at its first zero byte. */
+    if (body && body_len > 0) {
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, body_len);
+        curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
+    } else if (body && body_len < 0 && body[0] != '\0') {
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
     }
 
@@ -3535,51 +3548,51 @@ static Dex_HttpResponse dex_http_request_impl(const char* method, const char* ur
 }
 
 Dex_HttpResponse dex_http_get(const char* url) {
-    return dex_http_request_impl("GET", url, NULL, NULL, NULL);
+    return dex_http_request_impl("GET", url, NULL, -1, NULL, NULL);
 }
 
 Dex_HttpResponse dex_http_get_h(const char* url, const char* headers) {
-    return dex_http_request_impl("GET", url, NULL, headers, NULL);
+    return dex_http_request_impl("GET", url, NULL, -1, headers, NULL);
 }
 
 Dex_HttpResponse dex_http_post(const char* url, const char* body) {
-    return dex_http_request_impl("POST", url, body, "Content-Type: application/json", NULL);
+    return dex_http_request_impl("POST", url, body, -1, "Content-Type: application/json", NULL);
 }
 
 Dex_HttpResponse dex_http_post_h(const char* url, const char* body, const char* headers) {
-    return dex_http_request_impl("POST", url, body, headers, NULL);
+    return dex_http_request_impl("POST", url, body, -1, headers, NULL);
 }
 
 Dex_HttpResponse dex_http_put(const char* url, const char* body) {
-    return dex_http_request_impl("PUT", url, body, "Content-Type: application/json", NULL);
+    return dex_http_request_impl("PUT", url, body, -1, "Content-Type: application/json", NULL);
 }
 
 Dex_HttpResponse dex_http_put_h(const char* url, const char* body, const char* headers) {
-    return dex_http_request_impl("PUT", url, body, headers, NULL);
+    return dex_http_request_impl("PUT", url, body, -1, headers, NULL);
 }
 
 Dex_HttpResponse dex_http_patch(const char* url, const char* body) {
-    return dex_http_request_impl("PATCH", url, body, "Content-Type: application/json", NULL);
+    return dex_http_request_impl("PATCH", url, body, -1, "Content-Type: application/json", NULL);
 }
 
 Dex_HttpResponse dex_http_patch_h(const char* url, const char* body, const char* headers) {
-    return dex_http_request_impl("PATCH", url, body, headers, NULL);
+    return dex_http_request_impl("PATCH", url, body, -1, headers, NULL);
 }
 
 Dex_HttpResponse dex_http_delete(const char* url) {
-    return dex_http_request_impl("DELETE", url, NULL, NULL, NULL);
+    return dex_http_request_impl("DELETE", url, NULL, -1, NULL, NULL);
 }
 
 Dex_HttpResponse dex_http_delete_h(const char* url, const char* headers) {
-    return dex_http_request_impl("DELETE", url, NULL, headers, NULL);
+    return dex_http_request_impl("DELETE", url, NULL, -1, headers, NULL);
 }
 
 Dex_HttpResponse dex_http_request(const char* method, const char* url, const char* body, const char* headers) {
-    return dex_http_request_impl(method, url, body, headers, NULL);
+    return dex_http_request_impl(method, url, body, -1, headers, NULL);
 }
 
-Dex_HttpResponse dex_http_request_opts(const char* method, const char* url, const char* body, const char* headers, Dex_HttpOptions opts) {
-    return dex_http_request_impl(method, url, body, headers, &opts);
+Dex_HttpResponse dex_http_request_opts(const char* method, const char* url, DexString* body, const char* headers, Dex_HttpOptions opts) {
+    return dex_http_request_impl(method, url, body ? body->data : NULL, body ? (long)body->len : -1, headers, &opts);
 }
 
 // --- Streaming client ---

@@ -88,3 +88,48 @@ func TestAModulesPrivateGenericIsRefusedOutsideIt(t *testing.T) {
 		t.Fatalf("calling a module's private generic from outside: %v", err)
 	}
 }
+
+// A generic struct from one module instantiated with a struct from a second,
+// named in a signature by that second module and instantiated again through a
+// generic function of the first, is one type: one definition, one set of
+// methods. Built twice, its cleanup and methods were emitted twice in the C.
+func TestAGenericStructInstantiatedFromTwoModulesIsDefinedOnce(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"lib/box.dx": "struct Box<T> {\n    item: T\n    names: string[]\n\n    fn get(): T {\n        return item\n    }\n}\n\nfn wrap<T>(item: T): Box<T> {\n    let none: string[] = []\n    return Box<T> { item: item, names: none }\n}\n",
+		"model/user.dx": "import \"../lib/box\"\n\nstruct User {\n    name: string\n}\n\nfn boxed(): box.Box<User> {\n    return box.wrap(User { name: \"Ada\" })\n}\n",
+		"main.dx": "import \"model/user\"\n\nfn main(): void {\n    assert(user.boxed().get().name == \"Ada\")\n}\n",
+	}
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	program, err := frontend(filepath.Join(dir, "main.dx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	structs := map[string]int{}
+	for _, sd := range program.Structs {
+		structs[sd.Name]++
+	}
+	for name, n := range structs {
+		if n > 1 {
+			t.Errorf("struct %s is defined %d times", name, n)
+		}
+	}
+	funcs := map[string]int{}
+	for _, fn := range program.Functions {
+		funcs[fn.Name]++
+	}
+	for name, n := range funcs {
+		if n > 1 {
+			t.Errorf("function %s is defined %d times", name, n)
+		}
+	}
+}

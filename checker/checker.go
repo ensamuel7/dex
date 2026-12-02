@@ -284,11 +284,40 @@ func (c *Checker) Check(program *ast.Program) []error {
 // drainPending moves instantiated functions and structs into the program.
 func (c *Checker) drainPending(program *ast.Program) {
 	if len(c.pending) > 0 {
-		program.Functions = append(program.Functions, c.pending...)
+		// Instantiated names are mangled from their template and type
+		// arguments, so a name already in the program is the same
+		// instantiation made a second time: the methods of a struct the
+		// comment below describes arrive with it.
+		have := make(map[string]bool, len(program.Functions))
+		for _, fn := range program.Functions {
+			have[fn.Name] = true
+		}
+		for _, fn := range c.pending {
+			if have[fn.Name] {
+				continue
+			}
+			have[fn.Name] = true
+			program.Functions = append(program.Functions, fn)
+		}
 		c.pending = nil
 	}
 	if len(c.pendingStructs) > 0 {
-		program.Structs = append(program.Structs, c.pendingStructs...)
+		// An instantiation can already be in the program: query.Query<user.User>
+		// is built by the file that names it in a signature, and again when
+		// the query module's generic table<T>() is instantiated with user.User,
+		// because each parser keeps its own set of the structs it built. One
+		// definition is the type; a second would emit its cleanup twice.
+		have := make(map[string]bool, len(program.Structs))
+		for _, sd := range program.Structs {
+			have[sd.Name] = true
+		}
+		for _, sd := range c.pendingStructs {
+			if have[sd.Name] {
+				continue
+			}
+			have[sd.Name] = true
+			program.Structs = append(program.Structs, sd)
+		}
 		c.pendingStructs = nil
 	}
 }

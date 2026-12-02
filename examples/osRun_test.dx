@@ -35,6 +35,7 @@ fn main(): void {
     for (let i: int = 0; i < 14; i++) {
         big = big + big
     }
+
     let echoed: os.ExecResult = os.runWith(["cat"], os.ExecOptions { input: big, timeoutMs: 10000 })
     assert(!echoed.timedOut)
     assert(echoed.output.len() == big.len())

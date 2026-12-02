@@ -43,11 +43,13 @@ fn main(): void {
     let twice: fn(int): int = fn(x: int): int {
         return x * 3
     }
+
     assert(twice(5) == 15)
 
     let labels: string[] = ["a"]
     foreach (labels as label) {
         assert(label == "a")
     }
+
     assert(label(4) == "n4")
 }

@@ -29,6 +29,7 @@ fn early(m: Move, stop: bool): string {
     if (stop) {
         return m.phase
     }
+
     m.phase = heap("late")
     return m.phase
 }
@@ -47,6 +48,7 @@ fn grow(s: string, n: int): string {
     for (let i: int = 0; i < n; i++) {
         s = s + heap("+")
     }
+
     return s
 }
 
@@ -72,6 +74,7 @@ fn main(): void {
     } catch (e: Stop) {
         caught = e.message
     }
+
     assert(caught == "halted1" && m.phase == "creating1")
 
     let s: string = heap("s")

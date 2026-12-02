@@ -35,6 +35,7 @@ fn reboundStatementSeesOnlyNewValues(): void {
         let got: string = db.col(q, 0)
         assert(got == want[i])
     }
+
     db.reset(q)
     db.finalize(q)
     db.close(c)

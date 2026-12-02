@@ -36,7 +36,10 @@ fn encodesTheDocument(): void {
     assert(json.encode(h) == "{\"name\":\"n\",\"data\":{\"a\":1,\"b\":[true,null,\"x\"]}}")
 
     let list: Holder[] = [h, Holder { name: "s", data: doc("\"quoted \\\"text\\\"\"") }]
-    assert(json.encode(list) == "[{\"name\":\"n\",\"data\":{\"a\":1,\"b\":[true,null,\"x\"]}},{\"name\":\"s\",\"data\":\"quoted \\\"text\\\"\"}]")
+    assert(
+        json.encode(list) ==
+        "[{\"name\":\"n\",\"data\":{\"a\":1,\"b\":[true,null,\"x\"]}},{\"name\":\"s\",\"data\":\"quoted \\\"text\\\"\"}]"
+    )
 
     let o: Outer = Outer { id: 2, inner: Holder { name: "deep", data: doc("[1,2.5,-3]") } }
     assert(json.encode(o) == "{\"id\":2,\"inner\":{\"name\":\"deep\",\"data\":[1,2.5,-3]}}")

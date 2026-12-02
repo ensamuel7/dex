@@ -11,6 +11,7 @@ fn find(ok: bool): U? {
     if (ok) {
         return U { name: "a\"q", tags: ["x"] }
     }
+
     return null
 }
 
@@ -18,6 +19,7 @@ fn names(ok: bool): string[]? {
     if (ok) {
         return ["p", "q"]
     }
+
     return null
 }
 

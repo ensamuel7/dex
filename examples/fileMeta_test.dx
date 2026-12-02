@@ -82,7 +82,11 @@ fn main(): void {
     let h2: int = file.lock(lockPath)
     assert(h2 >= 0)
     // Another process cannot take it while we hold it.
-    let other: os.ExecResult = os.run(["sh", "-c", "command -v flock >/dev/null || exit 9; flock -n " + lockPath + " true"])
+    let other: os.ExecResult = os.run([
+        "sh",
+        "-c",
+        "command -v flock >/dev/null || exit 9; flock -n " + lockPath + " true"
+    ])
     assert(other.exitCode != 0)
     assert(file.unlock(h2))
     assert(!file.unlock(-1))

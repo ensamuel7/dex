@@ -10,6 +10,7 @@ fn main(): void {
         db.bindStr(ins, 1, "n${i}")
         db.step(ins)
     }
+
     db.reset(ins)
     let q: int = db.prepare(c, "SELECT count(*), max(name) FROM t")
     assert(db.step(q))

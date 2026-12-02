@@ -8,7 +8,9 @@ import "fmt"
 import "os"
 
 struct Box(s: string) {
-    fn size(): int { return self.s.len() }
+    fn size(): int {
+        return self.s.len()
+    }
 }
 
 fn main(): void {

@@ -236,6 +236,16 @@ func TestEmptyAndCommentOnly(t *testing.T) {
 	}
 }
 
+// TestKeepsEveryEscape writes back each escape the lexer accepts. A raw
+// carriage return lexes to the same value, so Source's own check passes without
+// this, and the file is left holding a byte line-ending conversion strips.
+func TestKeepsEveryEscape(t *testing.T) {
+	src := "fn f(): void {\n    let s: string = \"q\\\" b\\\\ n\\n t\\t r\\r\"\n    let c: char = '\\r'\n}\n"
+	if got := format(t, src); got != src {
+		t.Errorf("escapes changed:\n got %q\nwant %q", got, src)
+	}
+}
+
 // TestRefusesWhatItCannotLex is the contract the CLI depends on: an error means
 // the caller leaves the file alone.
 func TestRefusesWhatItCannotLex(t *testing.T) {

@@ -192,9 +192,10 @@ func render(t token.Token) string {
 	return t.Kind.String()
 }
 
-// escapeString re-escapes a decoded literal. The lexer accepts four escapes, so
-// these are the four that can be written back; anything else the file held was
-// raw and stays raw.
+// escapeString re-escapes a decoded literal. These are the escapes the lexer
+// accepts, and the list has to follow it: a raw carriage return lexes to the
+// same value, so verify cannot see one written back unescaped, but an editor or
+// git's line-ending conversion will strip it.
 func escapeString(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -207,6 +208,8 @@ func escapeString(s string) string {
 			b.WriteString(`\n`)
 		case '\t':
 			b.WriteString(`\t`)
+		case '\r':
+			b.WriteString(`\r`)
 		default:
 			b.WriteRune(r)
 		}
@@ -224,6 +227,8 @@ func escapeChar(s string) string {
 		return `\n`
 	case "\t":
 		return `\t`
+	case "\r":
+		return `\r`
 	}
 	return s
 }

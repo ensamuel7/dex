@@ -8,6 +8,7 @@ fn find(ok: bool): S? {
     if (ok) {
         return S { v: 4 }
     }
+
     return null
 }
 
@@ -16,12 +17,15 @@ fn guarded(ok: bool, n: int?): int {
     if (s == null || n == null) {
         return -1
     }
+
     if (s != null) {
         if (n == null) {
             return -2
         }
+
         return s.v + n
     }
+
     return -3
 }
 

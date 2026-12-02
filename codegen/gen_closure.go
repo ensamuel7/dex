@@ -61,6 +61,34 @@ func (g *Generator) genClosureCall(out *strings.Builder, recv string, fnType ast
 	out.WriteString(")")
 }
 
+// genFieldCall calls the function value a struct field holds. The field access
+// is built here from the receiver the call kept, and read once into a local:
+// genClosureCall names its receiver twice, for the code pointer and the
+// environment, and a receiver that is a call must not run twice.
+func (g *Generator) genFieldCall(out *strings.Builder, e *ast.CallExpr) {
+	callee := fieldCallee(e)
+	fnType := g.typeOfExpr(callee)
+	tmp := g.nextTemp()
+	out.WriteString(fmt.Sprintf("({ DexClosure* %s = ", tmp))
+	g.genBorrowed(out, callee)
+	out.WriteString("; ")
+	g.genClosureCall(out, tmp, fnType, e.Args)
+	out.WriteString("; })")
+}
+
+func fieldCallee(e *ast.CallExpr) *ast.FieldAccessExpr {
+	callee := &ast.FieldAccessExpr{Pos: e.Pos, Object: e.Recv, Field: e.Name}
+	if e.Recv == nil {
+		parts := strings.Split(e.Module, ".")
+		var obj ast.Expr = &ast.Ident{Pos: e.Pos, Name: parts[0]}
+		for _, p := range parts[1:] {
+			obj = &ast.FieldAccessExpr{Pos: e.Pos, Object: obj, Field: p}
+		}
+		callee.Object = obj
+	}
+	return callee
+}
+
 // The receiver is copied into the environment and its heap fields retained, so
 // the value keeps working after the variable it came from is gone.
 func (g *Generator) genMethodValue(out *strings.Builder, recvExpr ast.Expr, structType ast.Type, method *ast.Function, flatName string) {

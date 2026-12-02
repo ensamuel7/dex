@@ -309,6 +309,10 @@ func (g *Generator) genAppendToSB(out *strings.Builder, sbVar string, cExpr stri
 	case ast.TypeString:
 		out.WriteString(fmt.Sprintf("dex_sb_append_str(%s, %s); ", sbVar, cExpr))
 	default:
+		if ast.IsFuncType(typ) {
+			out.WriteString(fmt.Sprintf("dex_sb_append_cstr(%s, \"<fn>\"); ", sbVar))
+			return
+		}
 		// Auto-unwrap ref types: dereference and delegate to inner type
 		if ast.IsRefType(typ) {
 			innerType := ast.RefInnerType(typ)
@@ -531,6 +535,10 @@ func (g *Generator) genPrintArray(out *strings.Builder, expr ast.Expr, arrType a
 
 // genPrintElem generates C code to print a single element given as a C expression string.
 func (g *Generator) genPrintElem(out *strings.Builder, cExpr string, typ ast.Type) {
+	if ast.IsFuncType(typ) {
+		out.WriteString("printf(\"<fn>\")")
+		return
+	}
 	if ast.IsArrayType(typ) {
 		// Nested array: recurse
 		elemType := ast.ElementType(typ)

@@ -1,0 +1,109 @@
+import "json"
+
+struct Op {
+    name: string
+    apply: fn(int): int
+
+    fn run(x: int): int {
+        return apply(x)
+    }
+
+    fn runSelf(x: int): int {
+        return self.apply(x)
+    }
+}
+
+struct Fmt {
+    render: fn(string): string
+}
+
+struct Holder {
+    inner: Fmt
+}
+
+fn twice(x: int): int {
+    return x * 2
+}
+
+fn loud(s: string): string {
+    return s.toUpper() + "!"
+}
+
+fn adder(n: int): Op {
+    return Op { name: "add${n}", apply: fn(x: int): int {
+        return x + n
+    }
+    }
+}
+
+fn bracket(p: string): Fmt {
+    return Fmt { render: fn(s: string): string {
+        return p + s + "]"
+    }
+    }
+}
+
+fn viaRef(f: &Fmt, s: string): string {
+    return f.render(s)
+}
+
+fn refuse(s: string): string throws Exception {
+    throw Exception("no ${s}")
+}
+
+fn main(): void {
+    let a: Op = Op { name: "twice", apply: twice }
+    assert(a.apply(4) == 8)
+    assert(a.run(5) == 10)
+    assert(a.runSelf(6) == 12)
+
+    let b: Op = adder(7)
+    assert(b.apply(1) == 8)
+    b.apply = twice
+    assert(b.apply(10) == 20)
+
+    let f: fn(int): int = adder(3).apply
+    assert(f(3) == 6)
+    assert(adder(100).apply(1) == 101)
+
+    let ops: Op[] = [a, adder(1)]
+    assert(ops[1].apply(1) == 2)
+    let total: int = 0
+    foreach (ops as o) {
+        total += o.apply(1)
+    }
+
+    assert(total == 4)
+
+    let h: Holder = Holder { inner: bracket("[") }
+    assert(h.inner.render("x") == "[x]")
+    let l: Fmt = Fmt { render: loud }
+    assert(viaRef(l, "ref") == "REF!")
+    if (l.render("a") == "A!") {
+        total = 0
+    }
+
+    assert(total == 0)
+
+    let suffix: string = "?"
+    let g: fn(): string = fn(): string {
+        return l.render("c") + suffix
+    }
+
+    assert(g() == "C!?")
+
+    let bad: Fmt = Fmt { render: refuse }
+    let caught: int = 0
+    for (let i: int = 0; i < 3; i++) {
+        try {
+            bad.render("x${i}")
+        } catch (e: Exception) {
+            caught++
+        }
+    }
+
+    assert(caught == 3)
+
+    assert("${a}" == "Op{name: twice, apply: <fn>}")
+    assert(json.encode(a) == "{\"name\":\"twice\"}")
+}

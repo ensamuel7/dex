@@ -956,6 +956,11 @@ func FlattenStructMethods(program *ast.Program) {
 		}
 		for _, f := range sd.Fields {
 			fieldNames[f.Name] = true
+			// A field holding a function is called bare the way a sibling
+			// method is: `apply(x)` means `self.apply(x)`.
+			if ast.IsFuncType(f.Type) {
+				methodNames[f.Name] = true
+			}
 		}
 
 		structType, ok := ast.LookupStructType(sd.Name)

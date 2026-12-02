@@ -858,6 +858,12 @@ type CallExpr struct {
 	// ResolvedKey is the tag key db.fill() reads, set by the checker. A struct
 	// read by two projections gets a filler per key.
 	ResolvedKey string
+	// FieldCall is set by the checker when Name is not a method of the
+	// receiver's struct but a field holding a function value, which is called.
+	// The receiver stays where Module or Recv put it, so every pass that renames
+	// or rewrites a receiver keeps working; codegen builds the field access from
+	// it. StructType is the receiver's type.
+	FieldCall bool
 }
 
 type ArrayLitExpr struct {

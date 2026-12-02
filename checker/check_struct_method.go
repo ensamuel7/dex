@@ -16,13 +16,9 @@ func (c *Checker) checkStructMethodCall(e *ast.CallExpr, structType ast.Type, di
 	if def == nil {
 		return 0, false, nil
 	}
-	methods, ok := c.structMethods[def.Name]
+	sig, ok := c.structMethods[def.Name][e.Name]
 	if !ok {
-		return 0, false, nil
-	}
-	sig, ok := methods[e.Name]
-	if !ok {
-		return 0, false, nil
+		return c.checkFieldCall(e, def, display)
 	}
 	e.IsMethodCall = true
 	e.StructType = structType
@@ -45,4 +41,42 @@ func (c *Checker) checkStructMethodCall(e *ast.CallExpr, structType ast.Type, di
 		}
 	}
 	return sig.ReturnType, true, nil
+}
+
+// checkFieldCall calls a field holding a function value, r.handler(req). A
+// method of the same name wins, as it does for a method value, so adding a
+// field never changes what an existing call means.
+func (c *Checker) checkFieldCall(e *ast.CallExpr, def *ast.StructDef, display string) (ast.Type, bool, error) {
+	var fnType ast.Type
+	found := false
+	for _, f := range def.Fields {
+		if f.Name == e.Name && ast.IsFuncType(f.Type) {
+			fnType, found = f.Type, true
+			break
+		}
+	}
+	if !found {
+		return 0, false, nil
+	}
+
+	e.FieldCall = true
+	e.StructType, _ = ast.LookupStructType(def.Name)
+	params := ast.FuncTypeParams(fnType)
+	if len(e.Args) != len(params) {
+		return 0, true, c.errAt(e.Pos, "%s.%s() takes exactly %d argument(s), got %d", display, e.Name, len(params), len(e.Args))
+	}
+
+	for i, arg := range e.Args {
+		if err := c.typeEmptyLiteral(arg, params[i]); err != nil {
+			return 0, true, err
+		}
+		argType, err := c.checkExpr(arg)
+		if err != nil {
+			return 0, true, err
+		}
+		if argType != params[i] && !canAssign(params[i], argType, arg) {
+			return 0, true, c.errAt(e.Pos, "%s.%s() argument %d must be %s, got %s", display, e.Name, i+1, typeName(params[i]), typeName(argType))
+		}
+	}
+	return ast.FuncTypeReturn(fnType), true, nil
 }

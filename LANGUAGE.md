@@ -1686,6 +1686,27 @@ let api: Api = Api { greeting: "hi" }
 http.route("GET", "/hello", api.hello)
 ```
 
+**A struct field can hold a function.** A method is the same for every value of
+a struct; a field holding a function is chosen per value, like any other field,
+and can be replaced:
+
+```dex
+struct Route {
+    path: string
+    handler: fn(http.HttpRequest): http.HttpResponse
+}
+
+let r: Route = Route { path: "/hello", handler: api.hello }
+let res: http.HttpResponse = r.handler(req)    // calls the function r holds
+r.handler = fn(req: http.HttpRequest): http.HttpResponse { return notFound() }
+```
+
+`r.handler(req)` calls the field. A method of the same name would win, so adding
+a field never changes what an existing call means. Inside the struct's methods
+the field is called bare, `handler(req)`, the way a sibling method is. Printing
+such a struct shows the field as `<fn>`, and `json.encode` leaves it out, as
+`JSON.stringify` does.
+
 ## Generics
 
 A generic declaration takes type parameters in angle brackets. It is a

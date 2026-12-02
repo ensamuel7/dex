@@ -9,6 +9,11 @@ import (
 )
 
 func (g *Generator) genCallExpr(out *strings.Builder, e *ast.CallExpr) {
+	if e.FieldCall {
+		g.genFieldCall(out, e)
+		return
+	}
+
 	// json.Value method calls: v.asInt(), v.has("k"), etc. A named receiver is
 	// normalised into a receiver expression so both spellings take one path.
 	if e.Recv != nil && g.typeOfExpr(e.Recv) == ast.TypeJsonValue {

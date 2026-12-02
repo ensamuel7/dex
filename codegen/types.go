@@ -392,6 +392,9 @@ func (g *Generator) typeOfExpr(expr ast.Expr) ast.Type {
 			return ast.FuncTypeOf(paramTypes, fn.ReturnType)
 		}
 	case *ast.CallExpr:
+		if e.FieldCall {
+			return ast.FuncTypeReturn(g.typeOfExpr(fieldCallee(e)))
+		}
 		// A json.Value method's type follows from its name. Asked before
 		// ResolvedType because TypeInt is that field's zero value, so asInt() and
 		// len() read as unresolved and an object literal encoded them as null.
@@ -781,9 +784,10 @@ func (g *Generator) genStructFieldDescs(out *strings.Builder, structType ast.Typ
 			out.WriteString(fmt.Sprintf("{\"%s\", %s, 6, 0, NULL, %s, %s}", f.Name, fieldOffset, encFn, decFn))
 			continue
 		}
-		if ast.IsArrayType(f.Type) {
+		if ast.IsArrayType(f.Type) || ast.IsFuncType(f.Type) {
 			// No codec available — kind 7 is skipped by encode and decode rather
-			// than being misread as an int.
+			// than being misread as an int. A function has no JSON form at all,
+			// and leaving it out is what JSON.stringify does with one.
 			out.WriteString(fmt.Sprintf("{\"%s\", %s, 7, 0, NULL, NULL, NULL}", f.Name, fieldOffset))
 			continue
 		}

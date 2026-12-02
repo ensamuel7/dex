@@ -130,12 +130,12 @@ func (c *Checker) Check(program *ast.Program) []error {
 		fieldNames := map[string]bool{}
 		for _, f := range sd.Fields {
 			if fieldNames[f.Name] {
-				c.addError(fmt.Errorf("duplicate field '%s' in struct '%s'", f.Name, ast.DisplayStructName(sd.Name)))
+				c.addError(c.errAt(sd.Pos, "duplicate field '%s' in struct '%s'", f.Name, ast.DisplayStructName(sd.Name)))
 				continue
 			}
 			fieldNames[f.Name] = true
 			if !isValidFieldType(f.Type) {
-				c.addError(fmt.Errorf("invalid type for field '%s' in struct '%s'", f.Name, ast.DisplayStructName(sd.Name)))
+				c.addError(c.errAt(sd.Pos, "invalid type for field '%s' in struct '%s'", f.Name, ast.DisplayStructName(sd.Name)))
 			}
 		}
 	}

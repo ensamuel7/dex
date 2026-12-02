@@ -4771,6 +4771,7 @@ active (bool) = true
 | `reflect.setDouble(value, index, to)` | `bool` | As above, for `double`. |
 | `reflect.setBool(value, index, to)` | `bool` | As above, for `bool`. |
 | `reflect.setString(value, index, to)` | `bool` | As above, for `string`. The struct takes its own reference and releases what the field held, so the value may be borrowed or freshly built. |
+| `reflect.set(value, index, to)` | (statement) | Writes a field of any type: an array, a struct, an optional, a string or a number. The index picks among the fields of `to`'s type, and an optional field takes a value of the type it holds; a field of another type is left alone. The field releases what it held and takes its own reference, as an assignment does. A generic function can fill a field it knows only by name, as a relationship loader fills `posts`. |
 
 The subject may be a struct value or a `&T`, so a helper that takes its argument
 by reference reads the same as one that takes it by value:

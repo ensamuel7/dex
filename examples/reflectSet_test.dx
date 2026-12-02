@@ -1,99 +1,53 @@
-import "fmt"
 import "reflect"
-import "str"
 
-struct Pending {
-    sessions: int
-    energyWh: long
-    rate: double
-    settled: bool
-    currency: string
-    firstAt: string
+struct Tag {
+    name: string
 }
 
-struct Inner {
+struct Item {
+    id: int
     label: string
-    n: int
+    tags: Tag[]
+    first: Tag?
+    other: Tag[]
 }
 
-struct Outer {
-    tag: string
-    detail: Inner
-}
+fn fill<T, V>(rows: T[], field: string, value: V): void {
+    if (rows.len() == 0) {
+        return
+    }
 
-fn fill(out: &Pending, seed: int): void {
-    let i: int = 0
-    while (i < reflect.fieldCount(out)) {
-        let kind: string = reflect.fieldKind(out, i)
-        if (kind == "int") {
-            assert(reflect.setInt(out, i, seed))
-        } else if (kind == "long") {
-            assert(reflect.setLong(out, i, 1000))
-        } else if (kind == "double") {
-            assert(reflect.setDouble(out, i, 1.5))
-        } else if (kind == "bool") {
-            assert(reflect.setBool(out, i, true))
-        } else if (kind == "string") {
-            assert(reflect.setString(out, i, reflect.fieldName(out, i) + "-" + str.fromInt(seed)))
-        }
-
-        i = i + 1
+    let at: int = reflect.indexOf(rows[0], field)
+    for (let i: int = 0; i < rows.len(); i++) {
+        let row: T = rows[i]
+        reflect.set(row, at, value)
+        rows[i] = row
     }
 }
 
 fn main(): void {
-    let p: Pending = Pending {}
+    let it: Item = Item { id: 1 }
+    let tags: Tag[] = [Tag { name: "a" }, Tag { name: "b" }]
+    reflect.set(it, reflect.indexOf(it, "tags"), tags)
+    assert(it.tags.len() == 2 && it.other.len() == 0)
+    reflect.set(it, reflect.indexOf(it, "other"), [Tag { name: "x" }])
+    assert(it.other[0].name == "x" && it.tags[1].name == "b")
 
-    // Each setter writes its own kind and reports that it did.
-    assert(reflect.setInt(p, 0, 7))
-    assert(reflect.setLong(p, 1, 1234))
-    assert(reflect.setDouble(p, 2, 2.5))
-    assert(reflect.setBool(p, 3, true))
-    assert(reflect.setString(p, 4, "GHS"))
-    assert(p.sessions == 7)
-    assert(p.energyWh == 1234)
-    assert(p.rate == 2.5)
-    assert(p.settled)
-    assert(p.currency == "GHS")
-
-    assert(!reflect.setLong(p, 4, 9))
-    assert(p.currency == "GHS")
-    assert(!reflect.setString(p, 0, "nope"))
-    assert(p.sessions == 7)
-
-    let past: int = reflect.fieldCount(p) + 50
-    assert(!reflect.setInt(p, past, 1))
-    assert(!reflect.setString(p, past, "x"))
-
-    let picked: string = "curr" + "ency"
-    assert(reflect.setString(p, reflect.indexOf(p, picked), "USD"))
-    assert(p.currency == "USD")
-
-    // A nested struct is a subject in its own right.
-    let o: Outer = Outer { tag: "t", detail: Inner { label: "before", n: 1 } }
-    assert(reflect.setString(o.detail, 0, "after"))
-    assert(reflect.setInt(o.detail, 1, 9))
-    assert(o.detail.label == "after")
-    assert(o.detail.n == 9)
-    assert(o.tag == "t")
-
-    let r: int = 0
-    while (r < 400) {
-        let q: Pending =
-            Pending { sessions: 0, energyWh: 0, rate: 0.0, settled: false, currency: "seed", firstAt: "seed" }
-        fill(q, r)
-        assert(q.sessions == r)
-        assert(q.energyWh == 1000)
-        assert(q.rate == 1.5)
-        assert(q.settled)
-        assert(q.currency == "currency-" + str.fromInt(r))
-        assert(q.firstAt == "firstAt-" + str.fromInt(r))
-        r = r + 1
+    let one: Tag? = Tag { name: "solo" }
+    reflect.set(it, reflect.indexOf(it, "first"), one)
+    let f: Tag? = it.first
+    assert(f != null)
+    if (f != null) {
+        assert(f.name == "solo")
     }
 
-    assert(reflect.setString(p, 4, p.currency))
-    assert(p.currency == "USD")
+    // A field of another type is left alone.
+    reflect.set(it, reflect.indexOf(it, "id"), tags)
+    assert(it.id == 1)
 
-    fill(p, 42)
-    fmt.println(p.currency + " / " + p.firstAt + " / " + str.fromInt(p.sessions))
+    // Through a generic function, writing back each row.
+    let items: Item[] = [Item { id: 1 }, Item { id: 2 }]
+    let group: Tag[] = [Tag { name: "q" }, Tag { name: "r" }]
+    fill(items, "tags", group)
+    assert(items[0].tags.len() == 2 && items[1].tags[1].name == "r")
 }

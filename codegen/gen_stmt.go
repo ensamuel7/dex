@@ -16,6 +16,17 @@ func (g *Generator) genStmtInner(out *strings.Builder, stmt ast.Stmt, indent int
 	case *ast.ReturnStmt:
 		g.genReturnStmt(out, s, prefix, indent)
 	case *ast.ExprStmt:
+		// reflect.set(value, index, to) writes whichever field the index names
+		// among those of to's type. It is expanded to the assignment a reader
+		// would write for each, chosen by the index, so each write releases
+		// what the field held and takes its own reference exactly as
+		// value.field = to does:
+		//
+		//	{ let v = to; let i = index; if (i == 3) { value.posts = v } else if ... }
+		if call, ok := s.Expr.(*ast.CallExpr); ok && call.Module == "reflect" && call.Name == "set" && len(call.Args) == 3 {
+			g.genStmt(out, g.reflectSetBlock(call), indent)
+			break
+		}
 		// Fire-and-forget spawn: nobody keeps the task handle, so the caller's
 		// reference to its result channel is dropped here. The worker holds its
 		// own reference, so the channel stays alive as long as the task needs it.

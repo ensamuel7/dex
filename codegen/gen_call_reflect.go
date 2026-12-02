@@ -298,3 +298,33 @@ func boolLiteral(b bool) string {
 	}
 	return "0"
 }
+
+// reflectSetBlock builds the statements reflect.set(value, index, to) stands for.
+func (g *Generator) reflectSetBlock(call *ast.CallExpr) ast.Stmt {
+	pos := call.Pos
+	subjectType := g.typeOfExpr(call.Args[0])
+	if ast.IsRefType(subjectType) {
+		subjectType = ast.RefInnerType(subjectType)
+	}
+	def := ast.GetStructDef(subjectType)
+	valType := g.typeOfExpr(call.Args[2])
+	n := g.nextTemp()
+	val := "_dex_set_val" + n
+	at := "_dex_set_at" + n
+
+	var chain []ast.Stmt
+	fields := ast.ReflectSetFields(def, valType)
+	for i := len(fields) - 1; i >= 0; i-- {
+		f := def.Fields[fields[i]]
+		assign := &ast.FieldAssignStmt{Pos: pos, Object: call.Args[0], Field: f.Name, Value: &ast.Ident{Pos: pos, Name: val}}
+		cond := &ast.BinaryExpr{Pos: pos, Op: ast.BinEq, Left: &ast.Ident{Pos: pos, Name: at}, Right: &ast.IntLit{Pos: pos, Value: fields[i]}}
+		chain = []ast.Stmt{&ast.IfStmt{Pos: pos, Cond: cond, Then: []ast.Stmt{assign}, Else: chain}}
+	}
+
+	stmts := []ast.Stmt{
+		&ast.LetStmt{Pos: pos, Name: val, Type: valType, Value: call.Args[2]},
+		&ast.LetStmt{Pos: pos, Name: at, Type: ast.TypeInt, Value: call.Args[1]},
+	}
+	stmts = append(stmts, chain...)
+	return &ast.BlockStmt{Pos: pos, Stmts: stmts}
+}

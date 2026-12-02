@@ -180,6 +180,13 @@ func init() {
 				CName:      "",
 				Doc:        "Write a bool field by index. Returns false without writing if the index is out of range or names a field of another type. The subject must be a &Struct or a local variable, never a by-value parameter.",
 			},
+			"set": {
+				Params:     nil,
+				ParamNames: []string{"value", "index", "to"},
+				ReturnType: ast.TypeVoid,
+				CName:      "",
+				Doc:        "Write a field of any type by index: an array, a struct, an optional, a string or a number. The index picks among the fields of to's type, and an optional field takes a value of the type it holds; one of another type is left alone. The field releases what it held and takes its own reference, as an assignment does. A statement, not an expression. The subject must be a &Struct or a local variable, never a by-value parameter or an array element.",
+			},
 			"setString": {
 				Params:     nil,
 				ParamNames: []string{"value", "index", "to"},

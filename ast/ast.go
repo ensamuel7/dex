@@ -1261,3 +1261,15 @@ func DbFillKeys(structName string) []string {
 }
 
 func ResetDbFillKeys() { dbFillKeys = map[string]map[string]bool{} }
+
+// ReflectSetFields is the indexes of the fields reflect.set can write a value
+// of this type to: those of the same type, and an optional one holding it.
+func ReflectSetFields(def *StructDef, valType Type) []int {
+	var out []int
+	for i, f := range def.Fields {
+		if f.Type == valType || (IsOptionalType(f.Type) && OptionalInnerType(f.Type) == valType) {
+			out = append(out, i)
+		}
+	}
+	return out
+}

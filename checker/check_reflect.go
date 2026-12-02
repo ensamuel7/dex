@@ -19,7 +19,7 @@ func (c *Checker) checkReflectCall(e *ast.CallExpr) (ast.Type, error) {
 	switch e.Name {
 	case "typeName", "fieldCount", "fields":
 		wantArgs = 1
-	case "fieldTag", "setInt", "setLong", "setDouble", "setBool", "setString":
+	case "fieldTag", "setInt", "setLong", "setDouble", "setBool", "setString", "set":
 		wantArgs = 3
 	}
 	if len(e.Args) != wantArgs {
@@ -48,7 +48,7 @@ func (c *Checker) checkReflectCall(e *ast.CallExpr) (ast.Type, error) {
 	default:
 		return 0, c.errAt(e.Pos, "reflect.%s() subject must be a variable, field or element, not a temporary — assign it to a variable first", e.Name)
 	}
-	if _, isSetter := reflectSetterKind(e.Name); isSetter {
+	if _, isSetter := reflectSetterKind(e.Name); isSetter || e.Name == "set" {
 		if err := c.checkReflectSetterSubject(e); err != nil {
 			return 0, err
 		}
@@ -113,6 +113,20 @@ func (c *Checker) checkReflectCall(e *ast.CallExpr) (ast.Type, error) {
 			return 0, c.errAt(e.Pos, "reflect.fieldTag() key must be a string, got %s", typeName(keyType))
 		}
 		return ast.TypeString, nil
+	}
+
+	// set writes a field of any type: whichever field the index names, among
+	// those of the value's type. One with no field of that type is a mistake
+	// in the source, so it is refused here rather than doing nothing.
+	if e.Name == "set" {
+		valType, err := c.checkExpr(e.Args[2])
+		if err != nil {
+			return 0, err
+		}
+		if len(ast.ReflectSetFields(def, valType)) == 0 {
+			return 0, c.errAt(e.Pos, "reflect.set(): %s has no field of type %s", ast.DisplayStructName(def.Name), typeName(valType))
+		}
+		return ast.TypeVoid, nil
 	}
 
 	if want, isSetter := reflectSetterKind(e.Name); isSetter {
@@ -277,3 +291,4 @@ func (c *Checker) checkDbFillCall(e *ast.CallExpr) (ast.Type, error) {
 	e.ResolvedKey = key
 	return ast.TypeVoid, nil
 }
+

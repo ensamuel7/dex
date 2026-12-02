@@ -3,6 +3,7 @@ package resolve
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -209,5 +210,26 @@ func TestImportFileFindsTheModFromTheProgram(t *testing.T) {
 	got, err := ImportFile(dir, filepath.Join(dir, "deep", "er"), "github.com/acme/web/service/users")
 	if err != nil || got != filepath.Join(dir, "service", "users.dx") {
 		t.Errorf("got %q, %v", got, err)
+	}
+}
+
+func TestProjectFilesStopAtTheProject(t *testing.T) {
+	t.Setenv("DEX_MODCACHE", t.TempDir())
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"app/" + ModFileName: "module example.com/app\n\nrequire example.com/lib v0.1.0\nreplace example.com/lib => ../lib\n",
+		"app/main.dx":        "import \"util/strs\"\nimport \"example.com/lib\"\n",
+		"app/util/strs.dx":   "import \"inner\"\n",
+		"app/util/inner.dx":  "",
+		"lib/" + ModFileName: "module example.com/lib\n",
+		"lib/lib.dx":         "",
+	})
+	main := filepath.Join(root, "app", "main.dx")
+	refs := []ImportRef{{Path: "fmt"}, {Path: "util/strs"}, {Path: "example.com/lib"}}
+
+	got := ProjectFiles(main, refs)
+	want := []string{main, filepath.Join(root, "app", "util", "inner.dx"), filepath.Join(root, "app", "util", "strs.dx")}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ProjectFiles = %v, want %v (a replaced library outside the project is not its source)", got, want)
 	}
 }

@@ -33,6 +33,8 @@ Commands:
 
 Flags:
   --check          with format: list what is unformatted instead of rewriting it
+  --no-format      build without formatting the program's files first (build,
+                   run, dev and profile format them by default)
   --no-lint        build without reporting lint findings (build, run and dev
                    report them by default)
   --lint           report lint findings with test, which leaves them off
@@ -47,15 +49,17 @@ Flags:
 // belong on the command line because they change what is reported rather than
 // what is emitted.
 var (
-	lintEnabled bool
-	lintAsked   bool
-	noLint      bool
-	lintStrict  bool
-	lintDisable = map[string]bool{}
-	forceUpdate bool
-	listRules   bool
-	fmtCheck    bool
-	noOpen      bool
+	lintEnabled   bool
+	lintAsked     bool
+	noLint        bool
+	lintStrict    bool
+	lintDisable   = map[string]bool{}
+	forceUpdate   bool
+	listRules     bool
+	fmtCheck      bool
+	noFormat      bool
+	noOpen        bool
+	formatOnBuild bool
 )
 
 func lintOnByDefault(command string) bool {
@@ -66,6 +70,16 @@ func lintOnByDefault(command string) bool {
 		return false
 	}
 	return command != "test"
+}
+
+// formatOnByDefault leaves out test, which compiles files it was pointed at
+// rather than a program being worked on, and lint and check, which answer a
+// question about the source and must not change it.
+func formatOnByDefault(command string) bool {
+	if noFormat {
+		return false
+	}
+	return command == "build" || command == "run" || command == "dev" || command == "profile"
 }
 
 // parseFlags removes the flags from args and returns the positional arguments.
@@ -94,6 +108,8 @@ func parseFlags(args []string) ([]string, error) {
 			}
 		case a == "--check":
 			fmtCheck = true
+		case a == "--no-format":
+			noFormat = true
 		case a == "--rules":
 			listRules = true
 		case a == "--force":

@@ -242,7 +242,6 @@ h4{font-size:1rem;font-weight:600;color:var(--heading);margin:24px 0 8px}
         <a onclick="show('mod-crypto')">crypto</a>
         <a onclick="show('mod-str')">str</a>
         <a onclick="show('mod-reflect')">reflect</a>
-        <a onclick="show('mod-kafka')">kafka</a>
         <a onclick="show('mod-num')">num</a>
         <a onclick="show('mod-redis')">redis</a>
         <a onclick="show('mod-smtp')">smtp</a>
@@ -395,6 +394,8 @@ CMD ["app"]</code></pre>
 <tr><td><code>dex version</code></td><td>Print the version</td></tr>
 </table>
 
+<p><code>build</code>, <code>run</code>, <code>dev</code> and <code>profile</code> format the program's own files first &mdash; never a dependency, and only when the program compiles; <code>--no-format</code> turns that off.</p>
+
 <p><code>build</code>, <code>run</code> and <code>dev</code> report lint findings by default; <code>--no-lint</code> turns
 that off and <code>--lint=strict</code> fails the build when there are any. <code>dex test</code> reports them only with <code>--lint</code>.
 <code>dex lint --rules</code> lists the rules; <code>--lint-off=a,b</code> turns
@@ -447,6 +448,13 @@ individual ones off.</p>
 <p>The Docker image's <code>latest</code> tag follows releases. To pin one, use a tag from <a href="https://hub.docker.com/r/ensamuel7/dexlang/tags">Docker Hub</a>, which lists the versions that have an image.</p>
 <table>
 <tr><th>Version</th><th>Released</th><th></th></tr>
+<tr><td><code>0.9.46</code></td><td>2026-11-26</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.46">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.45</code></td><td>2026-11-26</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.45">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.44</code></td><td>2026-11-23</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.44">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.43</code></td><td>2026-11-23</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.43">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.42</code></td><td>2026-11-18</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.42">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.41</code></td><td>2026-11-18</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.41">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.40</code></td><td>2026-11-12</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.40">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.39</code></td><td>2026-11-12</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.39">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.38</code></td><td>2026-11-10</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.38">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.37</code></td><td>2026-11-10</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.37">Release notes and downloads</a></td></tr>
@@ -1652,7 +1660,7 @@ let rc: int = sq.open("app.db", db)</code></pre>
 
 <section id="stdlib" class="page-section">
 <h2>Standard Library</h2>
-<p>DexLang ships with 17 built-in modules covering output, JSON serialization, reflection, networking, databases, message queues, email, file I/O, math, time, cryptography, and system interaction. Import any module with the <code>import</code> keyword:</p>
+<p>DexLang ships with 16 built-in modules covering output, JSON serialization, reflection, networking, databases, message queues, email, file I/O, math, time, cryptography, and system interaction. Import any module with the <code>import</code> keyword:</p>
 <pre><code>import "fmt"
 import "json"</code></pre>
 
@@ -1666,7 +1674,6 @@ import "json"</code></pre>
 <tr><td><code><a onclick="show('mod-http')" style="cursor:pointer">http</a></code></td><td>HTTP server and client</td><td>36</td></tr>
 <tr><td><code><a onclick="show('mod-io')" style="cursor:pointer">io</a></code></td><td>Read user input from stdin</td><td>5</td></tr>
 <tr><td><code><a onclick="show('mod-json')" style="cursor:pointer">json</a></code></td><td>JSON to and from structs, arrays and maps, plus the json.Value document type</td><td>2</td></tr>
-<tr><td><code><a onclick="show('mod-kafka')" style="cursor:pointer">kafka</a></code></td><td>Kafka producer and consumer</td><td>12</td></tr>
 <tr><td><code><a onclick="show('mod-math')" style="cursor:pointer">math</a></code></td><td>Math functions and constants</td><td>20</td></tr>
 <tr><td><code><a onclick="show('mod-num')" style="cursor:pointer">num</a></code></td><td>Numeric conversions between int, long and double</td><td>4</td></tr>
 <tr><td><code><a onclick="show('mod-os')" style="cursor:pointer">os</a></code></td><td>Environment variables, arguments and running commands</td><td>7</td></tr>
@@ -1675,7 +1682,7 @@ import "json"</code></pre>
 <tr><td><code><a onclick="show('mod-smtp')" style="cursor:pointer">smtp</a></code></td><td>Send email over SMTP</td><td>2</td></tr>
 <tr><td><code><a onclick="show('mod-str')" style="cursor:pointer">str</a></code></td><td>Conversions between strings and numbers</td><td>7</td></tr>
 <tr><td><code><a onclick="show('mod-time')" style="cursor:pointer">time</a></code></td><td>Clocks, sleeping, timers and formatting</td><td>9</td></tr>
-<tr><td><code><a onclick="show('mod-ws')" style="cursor:pointer">ws</a></code></td><td>WebSocket server and client (RFC 6455)</td><td>10</td></tr>
+<tr><td><code><a onclick="show('mod-ws')" style="cursor:pointer">ws</a></code></td><td>WebSocket server and client (RFC 6455)</td><td>11</td></tr>
 </table>
 <p>Client libraries that wrap a C library or stand on their own, such as the <a onclick="show('lib-dexqu')" style="cursor:pointer">dexqu</a> query builder, are published separately and installed with <code>dex get</code>. See <a onclick="show('libraries')" style="cursor:pointer">Libraries</a>.</p>
 
@@ -1946,33 +1953,6 @@ import "json"</code></pre>
 <div class="func-card"><div class="sig"><span class="module">json</span>.encode(<span class="ptype">value: T[]|struct|map[string, V]|struct?|T[]?</span>) <span class="ret">-&gt; string</span></div><p class="doc">Convert a value to a JSON string. Accepts a json.Value, struct, array, or map[string, V], or an optional struct or array (null when absent); structs recurse into nested fields to any depth.</p></div>
 
 
-<h4>kafka</h4>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.available(<span class="ptype"></span>) <span class="ret">-&gt; bool</span></div><p class="doc">True when this build found librdkafka.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.close(<span class="ptype">handle: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Flush or leave the group, then close. Safe on either kind of handle.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.commit(<span class="ptype">consumer: int</span>) <span class="ret">-&gt; bool</span></div><p class="doc">Commit the offsets of what has been polled. Auto-commit is off, so a crash replays.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.consumer(<span class="ptype">brokers: string, groupId: string</span>) <span class="ret">-&gt; int</span></div><p class="doc">Open a consumer in a group, reading from the earliest offset. Returns a handle, or -1.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.flush(<span class="ptype">producer: int, timeoutMs: int</span>) <span class="ret">-&gt; int</span></div><p class="doc">Wait for queued messages to be delivered. Returns how many are still waiting.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.lastKey(<span class="ptype">consumer: int</span>) <span class="ret">-&gt; string</span></div><p class="doc">The key of the last polled message.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.lastTopic(<span class="ptype">consumer: int</span>) <span class="ret">-&gt; string</span></div><p class="doc">The topic the last polled message came from.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.poll(<span class="ptype">consumer: int, timeoutMs: int</span>) <span class="ret">-&gt; string</span></div><p class="doc">Wait up to timeoutMs for one message and return its value. Empty means none arrived.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.produce(<span class="ptype">producer: int, topic: string, key: string, value: string</span>) <span class="ret">-&gt; bool</span></div><p class="doc">Queue a message. The key picks the partition, so one key keeps its order.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.producer(<span class="ptype">brokers: string</span>) <span class="ret">-&gt; int</span></div><p class="doc">Open a producer against a comma-separated broker list. Returns a handle, or -1.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.ready(<span class="ptype">handle: int, timeoutMs: int</span>) <span class="ret">-&gt; bool</span></div><p class="doc">Ask the cluster for metadata: true when a broker actually answered.</p></div>
-
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.subscribe(<span class="ptype">consumer: int, topic: string</span>) <span class="ret">-&gt; bool</span></div><p class="doc">Add a topic to this consumer&#39;s subscription.</p></div>
-
-
 <h4>math</h4>
 
 <div class="func-card"><div class="sig"><span class="module">math</span>.abs(<span class="ptype">x: double</span>) <span class="ret">-&gt; double</span></div><p class="doc">Return the absolute value of x.</p></div>
@@ -2204,6 +2184,8 @@ import "json"</code></pre>
 <div class="func-card"><div class="sig"><span class="module">ws</span>.header(<span class="ptype"></span>) <span class="ret">-&gt; string</span></div><p class="doc">Read a header from a server connection&#39;s opening handshake, matched case-insensitively. Returns &#34;&#34; when the header is absent or the connection is client-side.</p></div>
 
 <div class="func-card"><div class="sig"><span class="module">ws</span>.listen(<span class="ptype">port: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Start a WebSocket server on the given port and block serving it. Takes the handlers and subprotocol registered on the current thread and gives this server its own copy, so several servers can run at once — spawn each on its own thread.</p></div>
+
+<div class="func-card"><div class="sig"><span class="module">ws</span>.listenOn(<span class="ptype">host: string, port: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Like ws.listen, bound to one interface: an IPv4 address such as &#34;127.0.0.1&#34;, or &#34;0.0.0.0&#34; for every interface. For a server behind a proxy on the same machine that should not also be reachable directly.</p></div>
 
 <div class="func-card"><div class="sig"><span class="module">ws</span>.receive(<span class="ptype">conn: Conn</span>) <span class="ret">-&gt; string</span></div><p class="doc">Receive a text message from a WebSocket connection (blocking).</p></div>
 
@@ -3564,6 +3546,7 @@ fn main(): void {
 <div class="func-card"><div class="sig"><span class="module">ws</span>.handleMessage(<span class="ptype">handler: fn(ws.Conn, string): void</span>) <span class="ret">-&gt; void</span></div><p class="doc">Register a message handler fn(conn: ws.Conn, msg: string): void. Applies to the ws.listen() started on this same thread.</p></div>
 <div class="func-card"><div class="sig"><span class="module">ws</span>.header(<span class="ptype"></span>) <span class="ret">-&gt; string</span></div><p class="doc">Read a header from a server connection&#39;s opening handshake, matched case-insensitively. Returns &#34;&#34; when the header is absent or the connection is client-side.</p></div>
 <div class="func-card"><div class="sig"><span class="module">ws</span>.listen(<span class="ptype">port: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Start a WebSocket server on the given port and block serving it. Takes the handlers and subprotocol registered on the current thread and gives this server its own copy, so several servers can run at once — spawn each on its own thread.</p></div>
+<div class="func-card"><div class="sig"><span class="module">ws</span>.listenOn(<span class="ptype">host: string, port: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Like ws.listen, bound to one interface: an IPv4 address such as &#34;127.0.0.1&#34;, or &#34;0.0.0.0&#34; for every interface. For a server behind a proxy on the same machine that should not also be reachable directly.</p></div>
 <div class="func-card"><div class="sig"><span class="module">ws</span>.receive(<span class="ptype">conn: Conn</span>) <span class="ret">-&gt; string</span></div><p class="doc">Receive a text message from a WebSocket connection (blocking).</p></div>
 <div class="func-card"><div class="sig"><span class="module">ws</span>.send(<span class="ptype">conn: Conn, msg: string</span>) <span class="ret">-&gt; void</span></div><p class="doc">Send a text message on a WebSocket connection.</p></div>
 <div class="func-card"><div class="sig"><span class="module">ws</span>.setProtocol(<span class="ptype">protocol: string</span>) <span class="ret">-&gt; void</span></div><p class="doc">Set the WebSocket subprotocol for handshakes made from this thread — the ws.listen() server started on it, and any ws.connect() calls it makes. Each server keeps its own value, so two listeners can negotiate different subprotocols.</p></div>
@@ -3883,27 +3866,6 @@ reflect.asString(people[0], 1)    // an array element</code></pre>
 </section>
 
 
-
-<section id="mod-kafka" class="page-section">
-<h2>kafka<span class="badge">module</span></h2>
-<p>Kafka producer and consumer.</p>
-<pre><code>import "kafka"</code></pre>
-
-<h3>Functions</h3>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.available(<span class="ptype"></span>) <span class="ret">-&gt; bool</span></div><p class="doc">True when this build found librdkafka.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.close(<span class="ptype">handle: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Flush or leave the group, then close. Safe on either kind of handle.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.commit(<span class="ptype">consumer: int</span>) <span class="ret">-&gt; bool</span></div><p class="doc">Commit the offsets of what has been polled. Auto-commit is off, so a crash replays.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.consumer(<span class="ptype">brokers: string, groupId: string</span>) <span class="ret">-&gt; int</span></div><p class="doc">Open a consumer in a group, reading from the earliest offset. Returns a handle, or -1.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.flush(<span class="ptype">producer: int, timeoutMs: int</span>) <span class="ret">-&gt; int</span></div><p class="doc">Wait for queued messages to be delivered. Returns how many are still waiting.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.lastKey(<span class="ptype">consumer: int</span>) <span class="ret">-&gt; string</span></div><p class="doc">The key of the last polled message.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.lastTopic(<span class="ptype">consumer: int</span>) <span class="ret">-&gt; string</span></div><p class="doc">The topic the last polled message came from.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.poll(<span class="ptype">consumer: int, timeoutMs: int</span>) <span class="ret">-&gt; string</span></div><p class="doc">Wait up to timeoutMs for one message and return its value. Empty means none arrived.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.produce(<span class="ptype">producer: int, topic: string, key: string, value: string</span>) <span class="ret">-&gt; bool</span></div><p class="doc">Queue a message. The key picks the partition, so one key keeps its order.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.producer(<span class="ptype">brokers: string</span>) <span class="ret">-&gt; int</span></div><p class="doc">Open a producer against a comma-separated broker list. Returns a handle, or -1.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.ready(<span class="ptype">handle: int, timeoutMs: int</span>) <span class="ret">-&gt; bool</span></div><p class="doc">Ask the cluster for metadata: true when a broker actually answered.</p></div>
-<div class="func-card"><div class="sig"><span class="module">kafka</span>.subscribe(<span class="ptype">consumer: int, topic: string</span>) <span class="ret">-&gt; bool</span></div><p class="doc">Add a topic to this consumer&#39;s subscription.</p></div>
-
-</section>
 
 <section id="mod-num" class="page-section">
 <h2>num<span class="badge">module</span></h2>
@@ -4661,7 +4623,6 @@ var sectionNames = {
   'mod-crypto': 'crypto Module',
   'mod-str': 'str Module',
   'mod-reflect': 'reflect Module',
-  'mod-kafka': 'kafka Module',
   'mod-num': 'num Module',
   'mod-redis': 'redis Module',
   'mod-smtp': 'smtp Module',

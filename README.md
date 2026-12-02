@@ -567,6 +567,18 @@ does not declare throws — wrap it in try/catch, or declare the signature throw
 IOError [uncaught-throw]
 ```
 
+## Formatting
+
+`dex format` lays files out the one canonical way. Building formats too: `build`,
+`run`, `dev` and `profile` rewrite the program's own files (not its dependencies)
+before compiling, but only when it compiles. `--no-format` turns that off.
+
+```bash
+dex format              # every .dx file under the current directory
+dex format --check      # list what is unformatted, rewrite nothing
+dex build app.dx --no-format
+```
+
 ## Linting
 
 Lint reports what compiles but is probably not meant: a binding nothing

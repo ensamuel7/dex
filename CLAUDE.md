@@ -13,7 +13,11 @@
 - Build a `.dx` file: `go run . build <file.dx>`
 - Run a `.dx` file: `go run . run <file.dx>`
 - Run tests: `go run . test`
-- Format files: `go run . format [path...]` (`--check` to report without rewriting)
+- Format files: `go run . format [path...]` (`--check` to report without rewriting).
+  `build`, `run`, `dev` and `profile` format the program's own files first
+  (`resolve.ProjectFiles`: inside the dex.mod root, never the module cache or a
+  replace outside it) and put them back if the front end fails; `--no-format`
+  skips it
 - Lint a file: `go run . lint <file.dx>`. `build`, `run` and `dev` report lint
   findings by default (`--no-lint` to skip, `--lint=strict` to fail on them);
   `test` only with `--lint`

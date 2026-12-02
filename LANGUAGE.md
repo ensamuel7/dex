@@ -16,6 +16,11 @@ dex check <file.dx>       # runs cppcheck over the generated C
 dex mod init <path>       # starts a dex.mod naming this project — see Modules and dex.mod
 ```
 
+`build`, `run`, `dev` and `profile` format the program's own files first — the
+main file and the modules it imports from inside the project, never a dependency
+— unless given `--no-format`. A file is rewritten only when the program compiles,
+so code mid-edit is left as written and errors point at the lines you wrote.
+
 `build`, `run` and `dev` report lint findings alongside the build unless given
 `--no-lint`; `test` reports them only when given `--lint`. `--lint=strict` fails
 the build when there are any. See [Linting](#linting).

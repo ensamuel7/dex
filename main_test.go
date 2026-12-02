@@ -39,3 +39,27 @@ func TestLintOnByDefault(t *testing.T) {
 	}
 	reset()
 }
+
+func TestFormatOnByDefault(t *testing.T) {
+	cases := []struct {
+		off     bool
+		command string
+		want    bool
+	}{
+		{false, "build", true},
+		{false, "run", true},
+		{false, "dev", true},
+		{false, "profile", true},
+		{false, "test", false},
+		{false, "lint", false},
+		{false, "check", false},
+		{true, "build", false},
+	}
+	for _, c := range cases {
+		noFormat = c.off
+		if got := formatOnByDefault(c.command); got != c.want {
+			t.Errorf("%s with --no-format=%v: got %v, want %v", c.command, c.off, got, c.want)
+		}
+	}
+	noFormat = false
+}

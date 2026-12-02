@@ -84,7 +84,7 @@ var cases = []wireCase{
 }
 
 func buildServer(t *testing.T, dex, src, dir string) string {
-	cmd := exec.Command(dex, "build", "--no-lint", src)
+	cmd := exec.Command(dex, "build", "--no-lint", "--no-format", src)
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build %s: %v\n%s", src, err, out)

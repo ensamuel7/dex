@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/ensamuel7/dex/ast"
@@ -1560,4 +1561,26 @@ func shadowKinds(fn *ast.Function, funcs map[string]bool) map[string]int {
 		}
 	}, func(expr ast.Expr) ast.Expr { return nil })
 	return kinds
+}
+
+// ProjectFiles is the main file and every user module it reaches that belongs
+// to the project: under the directory holding dex.mod, or the main file's own
+// directory without one. A dependency in the module cache, or a library
+// replaced to a path outside the project, is somebody else's source.
+func ProjectFiles(filename string, imports []ImportRef) []string {
+	sourceDir, _ := filepath.Abs(filepath.Dir(filename))
+	mod, _ := FindMod(sourceDir)
+	root := sourceDir
+	if mod != nil {
+		root = mod.Dir
+	}
+
+	files := []string{filename}
+	for abs := range moduleIdentities(mod, imports, sourceDir) {
+		if rel, err := filepath.Rel(root, abs); err == nil && !strings.HasPrefix(rel, "..") {
+			files = append(files, abs)
+		}
+	}
+	sort.Strings(files[1:])
+	return files
 }

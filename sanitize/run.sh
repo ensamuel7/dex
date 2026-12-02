@@ -17,7 +17,7 @@ for mode in $modes; do
             pass=0; fail=0
             for f in examples/*_test.dx; do
                 b=$(basename "$f" .dx)
-                if ! dex build --no-lint "$f" >/dev/null 2>&1; then
+                if ! dex build --no-lint --no-format "$f" >/dev/null 2>&1; then
                     echo "BUILD FAIL: $f"; fail=$((fail + 1)); continue
                 fi
                 if valgrind -q --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite \

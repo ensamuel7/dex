@@ -15,7 +15,7 @@ func run(t *testing.T, name string, env ...string) {
 		t.Fatalf("build dex: %v\n%s", err, out)
 	}
 	src, _ := filepath.Abs(filepath.Join("testdata", name+".dx"))
-	build := exec.Command(dex, "build", "--no-lint", src)
+	build := exec.Command(dex, "build", "--no-lint", "--no-format", src)
 	build.Dir = dir
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build %s: %v\n%s", name, err, out)

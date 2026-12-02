@@ -80,7 +80,7 @@ func buildCompiler(t *testing.T, root, dir string) string {
 }
 
 func buildProgram(dex, src, dir string) (string, error) {
-	cmd := exec.Command(dex, "build", "--no-lint", src)
+	cmd := exec.Command(dex, "build", "--no-lint", "--no-format", src)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "DEX_MEM_CHECK=1")
 	if out, err := cmd.CombinedOutput(); err != nil {

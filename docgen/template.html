@@ -392,6 +392,8 @@ CMD ["app"]</code></pre>
 <tr><td><code>dex version</code></td><td>Print the version</td></tr>
 </table>
 
+<p><code>build</code>, <code>run</code>, <code>dev</code> and <code>profile</code> format the program's own files first &mdash; never a dependency, and only when the program compiles; <code>--no-format</code> turns that off.</p>
+
 <p><code>build</code>, <code>run</code> and <code>dev</code> report lint findings by default; <code>--no-lint</code> turns
 that off and <code>--lint=strict</code> fails the build when there are any. <code>dex test</code> reports them only with <code>--lint</code>.
 <code>dex lint --rules</code> lists the rules; <code>--lint-off=a,b</code> turns

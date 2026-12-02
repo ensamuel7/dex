@@ -84,6 +84,7 @@ func main() {
 		os.Exit(1)
 	}
 	lintEnabled = lintOnByDefault(command)
+	formatOnBuild = formatOnByDefault(command)
 
 	if command == "version" {
 		if Commit != "" {
@@ -525,10 +526,17 @@ func frontend(filename string) (*ast.Program, error) {
 }
 
 func build(filename string) (string, error) {
+	keep, undo := func() {}, func() {}
+	if formatOnBuild {
+		keep, undo = formatProject(filename)
+	}
+
 	program, err := frontend(filename)
 	if err != nil {
+		undo()
 		return "", err
 	}
+	keep()
 	resolve.RenameCCollisions(program)
 
 	// Generate C

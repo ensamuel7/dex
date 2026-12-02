@@ -3,6 +3,7 @@ package lint
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/ensamuel7/dex/ast"
 	"github.com/ensamuel7/dex/resolve"
@@ -76,6 +77,15 @@ func (l *linter) valueUse(fn *ast.Function) bool {
 	}
 	if _, method, ok := splitMethodName(fn.Name); ok {
 		return l.usedAsValue(method)
+	}
+	// A module's struct is prefixed by the module too, users_users_Users_index,
+	// which is how displayName reads it as well.
+	for _, module := range l.program.UserModules {
+		if rest, ok := strings.CutPrefix(fn.Name, module+"_"); ok {
+			if _, method, ok := splitMethodName(rest); ok {
+				return l.usedAsValue(method)
+			}
+		}
 	}
 	return false
 }

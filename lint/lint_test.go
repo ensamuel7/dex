@@ -1,6 +1,8 @@
 package lint
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -219,6 +221,80 @@ fn main(): void {
     assert(apply(handler) == 1)
 }
 `)
+}
+
+// lintProject is lintSource for a program of several files: main.dx and the
+// modules it imports, merged the way a build merges them.
+func lintProject(t *testing.T, files map[string]string) []Finding {
+	t.Helper()
+	dir := t.TempDir()
+	for name, body := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ast.ResetStructTypes()
+	ast.ResetFuncTypes()
+	ast.ResetStructArrayTypes()
+	parser.ResetTypeAliases()
+	stdlib.RegisterAllModuleTypes()
+	ast.RegisterExceptionType()
+
+	tokens, err := lexer.NewWithFile(files["main.dx"], filepath.Join(dir, "main.dx")).Tokenize()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := parser.New(tokens)
+	for _, mt := range resolve.PreRegisterUserStructs(resolve.ExtractImports(tokens), dir) {
+		p.AddModuleType(mt.Module, mt.Name, mt.Kind)
+	}
+	p.AddStructName("Exception")
+	program, errs := p.Parse()
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+
+	resolve.FlattenStructMethods(program)
+	if err := resolve.ResolveUserModules(program, dir); err != nil {
+		t.Fatal(err)
+	}
+	if errs := checker.New().Check(program); len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	return Run(program, Options{})
+}
+
+func TestMethodOfAModulesStructUsedAsValueIsNotReported(t *testing.T) {
+	// A controller's handler, registered as a route from another file: its
+	// flat name carries the module twice, users_users_Users_index.
+	findings := lintProject(t, map[string]string{
+		"ctl/users.dx": `struct Users {
+    fn index(x: int): int {
+        return 1
+    }
+}
+`,
+		"main.dx": `import "ctl/users"
+
+fn apply(f: fn(int): int): int {
+    return f(1)
+}
+
+fn main(): void {
+    let u: users.Users = users.Users {}
+    assert(apply(u.index) == 1)
+}
+`,
+	})
+	if len(findings) > 0 {
+		t.Errorf("findings for a method passed as a value: %s", detail(findings))
+	}
 }
 
 func TestSelfIsNeverReportedUnused(t *testing.T) {

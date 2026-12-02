@@ -1,0 +1,10 @@
+import "http"
+
+fn main(): void {
+    let res: http.HttpResponse = http.response(200, "{}", "application/json")
+    assert(res.headers.isEmpty())
+    res.headers = res.headers + "X-A: 1"
+    assert(res.headers == "X-A: 1")
+    let w: http.HttpResponse = http.responseWith(200, "{}", "application/json", "X-B: 2")
+    assert(w.headers == "X-B: 2")
+}

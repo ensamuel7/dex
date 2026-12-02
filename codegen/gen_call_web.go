@@ -58,8 +58,9 @@ func (g *Generator) genWebCall(out *strings.Builder, e *ast.CallExpr) bool {
 	// http.response(statusCode, body, contentType) and
 	// http.responseWith(..., headers) -> HttpResponse struct literal.
 	// Retain borrowed string refs for ownership transfer to the worker thread.
-	// response() leaves the trailing headers field zero-initialised, which the
-	// runtime reads as "no extra headers".
+	// response() gives the headers field an empty string of its own, as a
+	// struct literal leaving it out does: left NULL, a handler reading
+	// res.headers, as middleware adding one does, read through a null pointer.
 	if e.Module == "http" && (e.Name == "response" || e.Name == "responseWith") {
 		out.WriteString("(Dex_HttpResponse){")
 		g.genExpr(out, e.Args[0])
@@ -67,9 +68,11 @@ func (g *Generator) genWebCall(out *strings.Builder, e *ast.CallExpr) bool {
 		g.genOwnedStringArg(out, e.Args[1])
 		out.WriteString(", ")
 		g.genOwnedStringArg(out, e.Args[2])
+		out.WriteString(", ")
 		if e.Name == "responseWith" {
-			out.WriteString(", ")
 			g.genOwnedStringArg(out, e.Args[3])
+		} else {
+			out.WriteString("dex_string_from_lit(\"\")")
 		}
 		out.WriteString("}")
 		return true

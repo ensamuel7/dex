@@ -27,6 +27,14 @@ func (s *Server) hoverAt(uri string, text string, pos Position) string {
 		return ""
 	}
 
+	// A word keyword after a dot is a member's name, t.default("x"), not the
+	// keyword: hover it as the method or field it names.
+	if token.IsWordKeyword(tok.Kind) {
+		if idx := tokenIndex(tokens, tok); idx >= 1 && tokens[idx-1].Kind == token.TokenDot {
+			return s.hoverIdent(uri, text, tokens, tok)
+		}
+	}
+
 	switch tok.Kind {
 	case token.TokenFn, token.TokenFunction:
 		return "**keyword** `fn` / `function`\n\nDeclares a function."

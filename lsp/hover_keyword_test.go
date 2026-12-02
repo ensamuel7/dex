@@ -277,3 +277,40 @@ func TestLintSeverityKeepsOptionalAdviceQuiet(t *testing.T) {
 		}
 	}
 }
+
+// A method may take a keyword's name; after a dot the word is that method, so
+// hovering it shows the method rather than the keyword's entry.
+func TestHoverKeywordNamedMethod(t *testing.T) {
+	src := `struct Blueprint {
+    cols: string[]
+
+    fn default(value: string): &Blueprint {
+        self.cols.push(value)
+        return self
+    }
+}
+
+fn main(): void {
+    let t = Blueprint { cols: [] }
+    t.default("x")
+}
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "k.dx")
+	if err := os.WriteFile(path, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	uri := pathToURI(path)
+	s := &Server{documents: map[string]string{uri: src}}
+	lines := strings.Split(src, "\n")
+	for i, line := range lines {
+		if c := strings.Index(line, `t.default("x")`); c >= 0 {
+			got := s.hoverAt(uri, src, Position{Line: i, Character: c + 3})
+			if strings.Contains(got, "switch") || !strings.Contains(got, "default") {
+				t.Errorf("hover over t.default shows %q, want the method", got)
+			}
+			return
+		}
+	}
+	t.Fatal("call not found")
+}

@@ -145,12 +145,12 @@ func (p *Parser) parsePostfix(base ast.Expr, pos ast.Pos) (ast.Expr, error) {
 			base = &ast.IndexExpr{Pos: pos, Array: base, Index: idx}
 			continue
 		}
-		if p.check(token.TokenDot) && p.pos+1 < len(p.tokens) && p.tokens[p.pos+1].Kind == token.TokenIdent {
+		if p.check(token.TokenDot) && p.isMemberNameAt(p.pos+1) {
 			// A method call on an arbitrary expression, as in parsed[0].asInt():
 			// the receiver travels on CallExpr.Recv.
 			if p.pos+2 < len(p.tokens) && p.tokens[p.pos+2].Kind == token.TokenLParen {
 				p.advance() // consume '.'
-				name, err := p.expectIdent()
+				name, err := p.expectMemberName()
 				if err != nil {
 					return nil, err
 				}
@@ -175,7 +175,7 @@ func (p *Parser) parsePostfix(base ast.Expr, pos ast.Pos) (ast.Expr, error) {
 				continue
 			}
 			p.advance() // consume '.'
-			field, err := p.expectIdent()
+			field, err := p.expectMemberName()
 			if err != nil {
 				return nil, err
 			}
@@ -389,7 +389,7 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 		// Supports chaining: ident.field.field, ident.field.method(), etc.
 		if p.check(token.TokenDot) {
 			p.advance() // consume '.'
-			memberName, err := p.expectIdent()
+			memberName, err := p.expectMemberName()
 			if err != nil {
 				return nil, err
 			}
@@ -402,7 +402,7 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 			members := []string{memberName}
 			for p.check(token.TokenDot) {
 				p.advance() // consume '.'
-				nextMember, err := p.expectIdent()
+				nextMember, err := p.expectMemberName()
 				if err != nil {
 					return nil, err
 				}

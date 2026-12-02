@@ -28,6 +28,17 @@ func TestCanonicalShape(t *testing.T) {
 			want: "fn add(a: int, b: int): int {\n    return a + b\n}\n",
 		},
 		{
+			// After fn or a dot a word keyword is a method's name, laid out as
+			// one: not `fn default (` or `t.if ()`, and its body not run together.
+			name: "a keyword-named method is spaced as a name",
+			in: "struct T {\n    fn default(v: string): &T {\n        return self\n    }\n\n" +
+				"    fn if(): bool {\n        return true\n    }\n}\n\n" +
+				"fn main(): void {\n    let t = T {}\n    t.string(\"a\").default(\"x\")\n    let b = t.if()\n}\n",
+			want: "struct T {\n    fn default(v: string): &T {\n        return self\n    }\n\n" +
+				"    fn if(): bool {\n        return true\n    }\n}\n\n" +
+				"fn main(): void {\n    let t = T {}\n    t.string(\"a\").default(\"x\")\n    let b = t.if()\n}\n",
+		},
+		{
 			name: "a statement broken for no reason is joined",
 			in:   "fn f(): int {\n    return 1 +\n        2 +\n        3\n}\n",
 			want: "fn f(): int {\n    return 1 + 2 + 3\n}\n",

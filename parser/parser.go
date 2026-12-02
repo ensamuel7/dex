@@ -699,7 +699,7 @@ func (p *Parser) parseStructDef() (*ast.StructDef, error) {
 
 		// Check if this is a method (fn/function keyword)
 		if p.check(token.TokenFn) || p.check(token.TokenFunction) {
-			fn, err := p.parseFunction()
+			fn, err := p.parseFunctionDecl(true)
 			if err != nil {
 				return nil, err
 			}
@@ -745,6 +745,13 @@ func (p *Parser) parseStructDef() (*ast.StructDef, error) {
 }
 
 func (p *Parser) parseFunction() (*ast.Function, error) {
+	return p.parseFunctionDecl(false)
+}
+
+// parseFunctionDecl parses a function, or with method set a method in a
+// struct body, whose name may also be a word keyword (expectMemberName): it is
+// only ever called as x.name(...) or self.name(...), never by the bare word.
+func (p *Parser) parseFunctionDecl(method bool) (*ast.Function, error) {
 	declPos := p.nodePos()
 
 	// Check for optional access modifier
@@ -761,7 +768,16 @@ func (p *Parser) parseFunction() (*ast.Function, error) {
 	}
 	p.advance()
 
-	name, err := p.expectDeclName("a function name")
+	var name string
+	var err error
+	if method {
+		tok := p.current()
+		if name, err = p.expectMemberName(); err == nil && name == "self" {
+			err = p.errorAt(tok, "'self' is reserved: it names the receiver inside a struct method and cannot be used as %s", "a function name")
+		}
+	} else {
+		name, err = p.expectDeclName("a function name")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -1289,6 +1305,26 @@ func (p *Parser) expectIdent() (string, error) {
 	}
 	p.advance()
 	return tok.Value, nil
+}
+
+// expectMemberName reads a name that can only be a struct member: the name
+// after a dot, or a method's name in a struct body. Besides an identifier it
+// takes any word keyword (token.IsWordKeyword), since in those positions the
+// keyword has no meaning of its own — which is what lets a schema builder have
+// a `string` or `default` step. It returns the word as written.
+func (p *Parser) expectMemberName() (string, error) {
+	tok := p.current()
+	if tok.Kind != token.TokenIdent && !token.IsWordKeyword(tok.Kind) {
+		return "", p.errorf("expected identifier, got '%s'", tok.Value)
+	}
+	p.advance()
+	return tok.Value, nil
+}
+
+// isMemberNameAt reports whether the token at i could be read by
+// expectMemberName.
+func (p *Parser) isMemberNameAt(i int) bool {
+	return i < len(p.tokens) && (p.tokens[i].Kind == token.TokenIdent || token.IsWordKeyword(p.tokens[i].Kind))
 }
 
 // expectDeclName reads a name being *declared* and refuses `self`.

@@ -310,6 +310,23 @@ func (k TokenKind) String() string {
 	}
 }
 
+// IsWordKeyword reports whether kind is one of the lexer's keywords — every one
+// of which is spelled as a plain word (string, int, default, if, null...). Such
+// a word is accepted where only a member name can stand: a method declared in a
+// struct body, and the name after a dot. There it cannot be read as the keyword,
+// so a fluent builder may call its steps t.string("email").default("x").
+func IsWordKeyword(kind TokenKind) bool {
+	return wordKeywords[kind]
+}
+
+var wordKeywords = func() map[TokenKind]bool {
+	m := make(map[TokenKind]bool, len(Keywords))
+	for _, k := range Keywords {
+		m[k] = true
+	}
+	return m
+}()
+
 var Keywords = map[string]TokenKind{
 	"fn":        TokenFn,
 	"function":  TokenFunction,

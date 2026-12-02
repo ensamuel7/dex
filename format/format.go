@@ -94,7 +94,17 @@ func collapse(raw []token.Token) []item {
 			i = next
 			continue
 		}
-		items = append(items, newItem(t.Kind, render(t), t.Line))
+		kind := t.Kind
+		// A word keyword after a dot or after fn is a member's name —
+		// t.default("x"), fn string(...) in a struct body — and is laid out as
+		// the identifier it is there, not as `default (` or `if (`.
+		if token.IsWordKeyword(kind) && len(items) > 0 {
+			switch items[len(items)-1].kind {
+			case token.TokenDot, token.TokenFn, token.TokenFunction:
+				kind = token.TokenIdent
+			}
+		}
+		items = append(items, newItem(kind, render(t), t.Line))
 		i++
 	}
 	return items

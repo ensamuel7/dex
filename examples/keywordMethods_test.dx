@@ -1,0 +1,92 @@
+// A struct method may take a keyword's name, so a fluent schema builder can
+// read table.string("email").default("x"). It is called as x.name(...) or
+// self.name(...), never by the bare word.
+
+struct Blueprint {
+    cols: string[]
+
+    fn string(name: string, length: int = 255): &Blueprint {
+        self.cols.push("${name} varchar(${length})")
+        return self
+    }
+
+    fn int(name: string): &Blueprint {
+        self.cols.push("${name} int")
+        return self
+    }
+
+    fn double(name: string): &Blueprint {
+        self.cols.push("${name} double")
+        return self
+    }
+
+    fn char(name: string): &Blueprint {
+        self.cols.push("${name} char")
+        return self
+    }
+
+    fn default(value: string): &Blueprint {
+        let last = self.cols.len() - 1
+        let col = self.cols[last]
+        self.cols.remove(last)
+        self.cols.push("${col} default ${value}")
+        return self
+    }
+
+    fn delete(): int {
+        let n = self.cols.len()
+        self.cols = []
+        return n
+    }
+
+    fn if(): bool {
+        return self.cols.len() > 0
+    }
+
+    // One step calling others through self.
+    fn email(): &Blueprint {
+        return self.string("email", 120).default("''")
+    }
+}
+
+struct Box<T> {
+    v: T
+
+    fn string(): string {
+        return "box(${v})"
+    }
+}
+
+fn count(b: &Blueprint): int {
+    return b.delete()
+}
+
+fn main(): void {
+    let t = Blueprint { cols: [] }
+    t.string("name").default("x")
+    t.int("age").default("0")
+    t.double("score")
+    t.char("grade")
+    t.email()
+    assert(t.cols.len() == 5)
+    assert(t.cols[0] == "name varchar(255) default x")
+    assert(t.cols[1] == "age int default 0")
+    assert(t.cols[2] == "score double")
+    assert(t.cols[3] == "grade char")
+    assert(t.cols[4] == "email varchar(120) default ''")
+    assert(t.if())
+
+    // A method value and a call through an array element.
+    let f = t.if
+    assert(f())
+    let ts: Blueprint[] = [t]
+    assert(ts[0].string("x").cols.len() == 6)
+
+    assert(count(t) == 6)
+    assert(!t.if())
+
+    let b = Box<int> { v: 7 }
+    assert(b.string() == "box(7)")
+    let s = Box<string> { v: "a" }
+    assert(s.string() == "box(a)")
+}

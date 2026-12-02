@@ -1604,6 +1604,31 @@ let f: fn(): int = q.get   // copies q
 collide. The method value of a method shadowed this way is not reachable, since
 `q.table` resolves to the field.
 
+#### A method may take a keyword's name
+
+A method declared in a struct body may be named with any keyword — `string`,
+`int`, `double`, `char`, `default`, `if`, `for`, `null` — so a fluent builder
+can read the way its domain does, as a schema DSL's column steps do:
+
+```dex
+struct Blueprint {
+    cols: string[]
+
+    fn string(name: string, length: int = 255): &Blueprint { ... }
+    fn int(name: string): &Blueprint { ... }
+    fn default(value: string): &Blueprint { ... }
+}
+
+table.string("email").default("''")
+```
+
+The name is only a name after a dot, so such a method is always called as
+`x.string(..)` or, inside another method, `self.string(..)`; a bare
+`string(..)` is still the keyword. `self` stays reserved, and top-level
+functions, fields, parameters and variables cannot take a keyword's name. In
+C the method is emitted as `<Struct>_<name>` (`Blueprint_int`), so the name
+never reaches C on its own.
+
 ---
 
 ### Function values

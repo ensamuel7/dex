@@ -275,3 +275,27 @@ func TestCheckModuleImportsNamesTheImport(t *testing.T) {
 		t.Fatalf("a relative import needs no dex.mod: %v", err)
 	}
 }
+
+func TestSetRequireKeepsTheName(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, ModFileName)
+	for _, src := range []string{
+		"module a.com/x\n\nrequire b.com/y v1.0.0 as y\n",
+		"module a.com/x\n\nrequire (\n    b.com/y v1.0.0 as y\n)\n",
+	} {
+		if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := SetRequire(file, "b.com/y", "v1.1.0", false); err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(file)
+		mod, err := ParseMod(file, string(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mod.Require["b.com/y"] != "v1.1.0" || mod.Names["y"] != "b.com/y" || strings.Count(string(data), "b.com/y") != 1 {
+			t.Errorf("after SetRequire:\n%s", data)
+		}
+	}
+}

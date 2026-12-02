@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ensamuel7/dex/ast"
+	"github.com/ensamuel7/dex/stdlib"
 )
 
 const ModFileName = "dex.mod"
@@ -20,6 +21,9 @@ type Mod struct {
 	Path    string
 	Require map[string]string
 	Replace map[string]string
+	// Names maps the short name a require gives a module, `as laravel`, to its
+	// path, so `import "laravel/route"` reads from that module.
+	Names map[string]string
 	// Dex is the oldest compiler the module builds with, from its `dex`
 	// directive, as in "0.9.14"; empty when it names none. DexLine is the
 	// directive's line, for an error that points at it.
@@ -64,6 +68,7 @@ func ParseMod(file, src string) (*Mod, error) {
 		Dir:     filepath.Dir(file),
 		Require: map[string]string{},
 		Replace: map[string]string{},
+		Names:   map[string]string{},
 	}
 	errAt := func(line int, format string, args ...any) error {
 		return fmt.Errorf("%s:%d: %s", file, line, fmt.Sprintf(format, args...))
@@ -117,10 +122,23 @@ func ParseMod(file, src string) (*Mod, error) {
 			mod.Dex, mod.DexLine = fields[0], n
 
 		case "require":
-			if len(fields) != 2 {
-				return nil, errAt(n, "expected `require <module> <version>`, as in require github.com/acme/dexsqlite v1.0.0")
+			if len(fields) != 2 && !(len(fields) == 4 && fields[2] == "as") {
+				return nil, errAt(n, "expected `require <module> <version>`, as in require github.com/acme/dexsqlite v1.0.0, optionally followed by `as <name>`")
 			}
 			path, version := fields[0], fields[1]
+			if len(fields) == 4 {
+				name := fields[3]
+				if !shortNameRe.MatchString(name) {
+					return nil, errAt(n, "%q cannot name a module — a name is letters, digits, - and _, starting with a letter", name)
+				}
+				if stdlib.Lookup(name) != nil {
+					return nil, errAt(n, "%q is a standard library module, so `import \"%s/...\"` could not mean this one — choose another name", name, name)
+				}
+				if prev, dup := mod.Names[name]; dup {
+					return nil, errAt(n, "%q already names %s", name, prev)
+				}
+				mod.Names[name] = path
+			}
 			if !modPathRe.MatchString(path) {
 				return nil, errAt(n, "%q is not a module path", path)
 			}
@@ -173,6 +191,13 @@ func importFile(mod *Mod, fromDir, path string) (string, error) {
 	if rest, ok := strings.CutPrefix(path, RootPrefix); ok {
 		return rootFile(fromDir, path, rest)
 	}
+	if full, ok := mod.named(path); ok {
+		local := filepath.Join(fromDir, path+".dx")
+		if _, err := os.Stat(local); err == nil {
+			return "", fmt.Errorf("import %q could be %s, which %s names, or the file %s — rename the folder, or the module's `as` in %s", path, full, ModFileName, local, ModFileName)
+		}
+		path = full
+	}
 	if !IsModulePath(path) {
 		return filepath.Join(fromDir, path+".dx"), nil
 	}
@@ -219,17 +244,13 @@ func CheckModuleImports(imports []ImportRef, sourceDir, filename string) error {
 	if err := CheckMainCompiler(sourceDir); err != nil {
 		return err
 	}
-	var mod *Mod
+	mod, err := FindMod(sourceDir)
+	if err != nil {
+		return err
+	}
 	for _, ref := range imports {
-		if !IsModulePath(ref.Path) {
+		if _, named := mod.named(ref.Path); !named && !IsModulePath(ref.Path) {
 			continue
-		}
-		if mod == nil {
-			found, err := FindMod(sourceDir)
-			if err != nil {
-				return err
-			}
-			mod = found
 		}
 		if _, err := importFile(mod, sourceDir, ref.Path); err != nil {
 			return posError(ast.Pos{File: filename, Line: ref.Line, Col: ref.Col}, err)
@@ -302,4 +323,24 @@ func InitMod(dir, path string) (string, error) {
 		return "", err
 	}
 	return file, nil
+}
+
+var shortNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
+
+// named turns an import whose first segment is a require's short name into the
+// module path it stands for: "laravel/route" into
+// "github.com/ensamuel7/laravel-dex/route".
+func (m *Mod) named(path string) (string, bool) {
+	if m == nil {
+		return "", false
+	}
+	first, rest, _ := strings.Cut(path, "/")
+	module, ok := m.Names[first]
+	if !ok {
+		return "", false
+	}
+	if rest == "" {
+		return module, true
+	}
+	return module + "/" + rest, true
 }

@@ -2721,6 +2721,24 @@ github.com/acme/greet v0.1.0` means this project uses that library at that
 version. A version is a git tag the library's author pushed. `dex get` writes
 the line; you can also write it by hand and run `dex mod download`.
 
+**`as` gives a required module a short name.** A long module path in every
+import is noise, so a require may name the module, and an import starting with
+that name reads from it:
+
+```
+require github.com/ensamuel7/laravel-dex v0.1.0 as laravel
+```
+
+```dex
+import "laravel/route"      // github.com/ensamuel7/laravel-dex/route
+```
+
+The name is the program's choice, made in its own `dex.mod`, so two libraries
+that would want the same one can each be given another. A standard library
+module's name cannot be used, and an import that could be both the named module
+and a folder of the same name beside the importing file is an error rather than
+a guess.
+
 **`replace` says where to read it from instead.** Normally a required library
 is downloaded. `replace` says: don't download it, use this folder on my
 machine. It is how you use a library that is

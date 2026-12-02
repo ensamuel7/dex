@@ -422,12 +422,19 @@ func SetRequire(file, path, version string, indirect bool) error {
 			block = ""
 			continue
 		}
+		// A require that names its module keeps the name when its version moves.
+		named := func(f []string) string {
+			if len(f) == 4 && f[2] == "as" {
+				return withName(entry, f[3])
+			}
+			return entry
+		}
 		switch {
-		case block == "require" && len(fields) == 2 && fields[0] == path:
-			lines[i] = "    " + entry
+		case block == "require" && (len(fields) == 2 || len(fields) == 4) && fields[0] == path:
+			lines[i] = "    " + named(fields)
 			return writeLines(file, lines)
-		case block == "" && len(fields) == 3 && fields[0] == "require" && fields[1] == path:
-			lines[i] = "require " + entry
+		case block == "" && (len(fields) == 3 || len(fields) == 5) && fields[0] == "require" && fields[1] == path:
+			lines[i] = "require " + named(fields[1:])
 			return writeLines(file, lines)
 		}
 	}
@@ -607,4 +614,14 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// withName puts `as name` after a require entry's version, ahead of any comment.
+func withName(entry, name string) string {
+	code, comment, hasComment := strings.Cut(entry, " //")
+	code += " as " + name
+	if hasComment {
+		code += " //" + comment
+	}
+	return code
 }

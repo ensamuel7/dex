@@ -262,3 +262,50 @@ func TestRootImportsAreTheImportingModules(t *testing.T) {
 		t.Errorf("@/ with no dex.mod: %v", err)
 	}
 }
+
+func TestRequireNamesAModule(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"app/" + ModFileName:     "module example.com/app\n\nrequire (\n    github.com/acme/laravel-dex v0.0.0 as laravel\n)\nreplace github.com/acme/laravel-dex => ../fw\n",
+		"app/http/users.dx":      "",
+		"fw/" + ModFileName:      "module github.com/acme/laravel-dex\n",
+		"fw/route.dx":            "",
+		"fw/laravel-dex.dx":      "",
+		"clash/" + ModFileName:   "module example.com/clash\n\nrequire github.com/acme/laravel-dex v0.0.0 as laravel\nreplace github.com/acme/laravel-dex => ../fw\n",
+		"clash/laravel/route.dx": "",
+	})
+	mod, err := FindMod(filepath.Join(root, "app"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := importFile(mod, filepath.Join(root, "app", "http"), "laravel/route")
+	if err != nil || got != filepath.Join(root, "fw", "route.dx") {
+		t.Errorf("laravel/route = %q, %v", got, err)
+	}
+	got, err = importFile(mod, filepath.Join(root, "app"), "laravel")
+	if err != nil || got != filepath.Join(root, "fw", "laravel-dex.dx") {
+		t.Errorf("laravel alone = %q, %v; want the module's root file", got, err)
+	}
+
+	clash, err := FindMod(filepath.Join(root, "clash"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := importFile(clash, filepath.Join(root, "clash"), "laravel/route"); err == nil || !strings.Contains(err.Error(), "could be") {
+		t.Errorf("a folder named like the module: %v", err)
+	}
+}
+
+func TestRequireNameIsChecked(t *testing.T) {
+	for src, want := range map[string]string{
+		"module a.com/x\nrequire b.com/y v1.0.0 as http\n":                           "standard library",
+		"module a.com/x\nrequire b.com/y v1.0.0 as 9lives\n":                         "cannot name a module",
+		"module a.com/x\nrequire b.com/y v1.0.0 as y\nrequire c.com/z v1.0.0 as y\n": "already names",
+		"module a.com/x\nrequire b.com/y v1.0.0 named y\n":                           "as <name>",
+	} {
+		if _, err := ParseMod("/x/dex.mod", src); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: got %v, want an error mentioning %q", src, err, want)
+		}
+	}
+}

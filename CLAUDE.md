@@ -556,6 +556,11 @@ A replace names a directory only, and must be
 required, so deleting it leaves a complete file. A module path imported whole
 reads `<root>/<last segment>.dx`.
 
+`require <path> <version> as <name>` fills `Mod.Names`; `Mod.named` turns an
+import whose first segment is a name into the module path before `importFile`
+does anything else, and `CheckModuleImports` asks it too, so a named import is
+checked like a module path. `SetRequire` keeps the `as` when a version moves.
+
 `@/rest` (`RootPrefix`, `rootFile`) is read from the dex.mod nearest the
 importing file, not the program's, so a library's `@/` stays inside the library.
 It is not a module path to `IsModulePath`, so `CheckModuleImports` skips it and a

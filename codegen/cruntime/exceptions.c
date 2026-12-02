@@ -234,12 +234,12 @@ static void _dex_exc_restore(const char* clause, void* dst, size_t n) {
     memset(dst, 0, n);
 }
 
-static void _dex_exc_fail(const char* type, const char* msg) {
+static __attribute__((noreturn)) void _dex_exc_fail(const char* type, const char* msg) {
     fprintf(stderr, "Unhandled %s: %s\n", type ? type : "exception", msg ? msg : "");
     exit(1);
 }
 
-static void _dex_throw_staged(const char* type) {
+static __attribute__((noreturn)) void _dex_throw_staged(const char* type) {
     _dex_exc_payload_type = type;
     if (_dex_exc_top < 0) {
         _dex_exc_fail(type, _dex_exc_msg);
@@ -253,7 +253,7 @@ static void _dex_throw_staged(const char* type) {
 
 // A literal message needs no staging: it is static storage and outlives the
 // unwind on its own. Nothing else is carried, so the payload is cleared.
-static void _dex_throw(const char* type, const char* msg) {
+static __attribute__((noreturn)) void _dex_throw(const char* type, const char* msg) {
     _dex_exc_payload_size = 0;
     _dex_exc_payload_type = type;
     if (_dex_exc_top < 0) {
@@ -269,7 +269,7 @@ static void _dex_throw(const char* type, const char* msg) {
 // Re-throwing keeps what was staged: the exception is the same one, so its
 // payload has to survive being passed outward. A try whose clauses all decline
 // it, or one with only a finally, ends here.
-static void _dex_rethrow(const char* type, const char* msg) {
+static __attribute__((noreturn)) void _dex_rethrow(const char* type, const char* msg) {
     if (_dex_exc_top < 0) {
         _dex_exc_fail(type, msg);
     }

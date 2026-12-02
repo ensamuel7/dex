@@ -41,7 +41,7 @@ func checkGenericSource(t *testing.T, source string) error {
 		return parseErrs[0]
 	}
 	c := New()
-	c.SetGenerics(prog.GenericFuncs, p)
+	c.SetGenerics(prog.GenericFuncs, parserInstantiator{p})
 	if errs := c.Check(prog); len(errs) > 0 {
 		return errs[0]
 	}
@@ -265,4 +265,13 @@ func TestGenericStructFieldTypeEnforced(t *testing.T) {
 		return 0
 	}`,
 		"value")
+}
+
+// parserInstantiator adapts the parser for tests that check without resolve,
+// which is what makes a real build's instantiator.
+type parserInstantiator struct{ *parser.Parser }
+
+func (pi parserInstantiator) InstantiateFunc(name string, args []ast.Type) (*ast.Function, []ast.StructDef, []ast.Function, error) {
+	fn, structs, err := pi.Parser.InstantiateFunc(name, args)
+	return fn, structs, nil, err
 }

@@ -123,6 +123,11 @@ type StructDef struct {
 	Annotations       []string
 	DeclaredOrder     bool
 	Display           string
+	// InstanceOf and InstanceArgs are set on a generic struct's instantiation:
+	// the template's flat name and the type arguments it was built with, which
+	// is what inference matches a `Box<T>` parameter against.
+	InstanceOf   string
+	InstanceArgs []Type
 }
 
 // QualifiedStructName is the flat name a module's type is registered under.

@@ -21,7 +21,10 @@ import (
 // Instantiator re-parses a generic template with its type parameters bound. The
 // parser implements it; nothing else needs to.
 type Instantiator interface {
-	InstantiateFunc(name string, args []ast.Type) (*ast.Function, []ast.StructDef, error)
+	// The functions returned beside the structs are those structs' methods,
+	// flattened: a struct first built by this instantiation has no other way
+	// to have them made.
+	InstantiateFunc(name string, args []ast.Type) (*ast.Function, []ast.StructDef, []ast.Function, error)
 }
 
 // SetGenerics gives the checker the generic function templates and the
@@ -112,6 +115,20 @@ func (c *Checker) checkGenericCall(e *ast.CallExpr) (ast.Type, error) {
 // binding any type parameter it meets. It descends through arrays and
 // optionals, so `fn first<T>(xs: T[]): T` infers T from an int[].
 func (c *Checker) unifyTypeParam(e *ast.CallExpr, decl *ast.GenericDecl, paramType, argType ast.Type, idx int, binding map[string]ast.Type) error {
+	// `b: Box<T>` given a Box<int>: T is what the instance was built with.
+	if app, ok := ast.GenericAppOf(paramType); ok {
+		def := ast.GetStructDef(argType)
+		if def == nil || def.InstanceOf != app.Template || len(def.InstanceArgs) != len(app.Args) {
+			return nil
+		}
+		for i := range app.Args {
+			if err := c.unifyTypeParam(e, decl, app.Args[i], def.InstanceArgs[i], idx, binding); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
 	switch {
 	case ast.IsTypeParamType(paramType):
 		name := ast.TypeParamName(paramType)
@@ -170,7 +187,7 @@ func (c *Checker) instantiateFunc(pos ast.Pos, decl *ast.GenericDecl, args []ast
 		return "", c.errAt(pos, "internal error: no instantiator for generic '%s'", decl.Name)
 	}
 
-	fn, newStructs, err := c.instantiator.InstantiateFunc(decl.Name, args)
+	fn, newStructs, methods, err := c.instantiator.InstantiateFunc(decl.Name, args)
 	if err != nil {
 		return "", c.errAt(pos, "instantiating %s<%s>: %v", displayGeneric(decl), typeArgList(args), err)
 	}
@@ -181,7 +198,16 @@ func (c *Checker) instantiateFunc(pos ast.Pos, decl *ast.GenericDecl, args []ast
 
 	c.registerFuncSig(*fn)
 	c.pending = append(c.pending, *fn)
+	// Registered now, not when the pending list drains: the call that caused
+	// this, wrap("hi").get(), is checked before then and needs the methods.
+	for _, sd := range newStructs {
+		c.registerStructDef(sd)
+	}
 	c.pendingStructs = append(c.pendingStructs, newStructs...)
+	for _, m := range methods {
+		c.registerFuncSig(m)
+		c.pending = append(c.pending, m)
+	}
 	return flat, nil
 }
 

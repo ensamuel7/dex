@@ -1883,6 +1883,23 @@ work the same way, and it can be returned, nested, and held in an array.
 A generic struct must be declared **above** the code that instantiates it, the
 same rule every type in DexLang follows.
 
+### Generic structs in generic signatures
+
+A generic function may take or return a generic struct, and a type argument is
+learned from the instance it is given:
+
+```dex
+fn unwrap<T>(b: Box<T>): T {
+    return b.value
+}
+
+fn swap<A, B>(p: Pair<A, B>): Pair<B, A> {
+    return Pair<B, A> { left: p.right, right: p.left }
+}
+
+unwrap(Box<int> { value: 3 })      // T is int
+```
+
 ### Generic functions in modules
 
 A module may declare a generic function, and any file calls it like the
@@ -1917,9 +1934,6 @@ when the type argument is a type the module has never heard of.
 - **No type parameter bounds.** `fn show<T: Stringer>(x: T)` does not parse. A
   generic body may only do what every type supports, so an operation the type
   argument does not have is reported against the instantiation.
-- **A generic struct cannot appear in a generic signature.** `fn unwrap<T>(b:
-  Box<T>): T` is not supported: inference would have to match a type argument
-  structurally through an instantiation.
 
 ### How it works
 

@@ -1,6 +1,9 @@
 package ast
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Channel type registry
 var (
@@ -597,6 +600,41 @@ func init() {
 func ResetTypeParams() {
 	typeParamNames = nil
 	typeParamByName = make(map[string]Type)
+	genericApps = map[Type]GenericApp{}
+}
+
+// GenericApp is a generic struct named with a type parameter still unbound:
+// `Box<T>` in the signature of `fn wrap<T>(x: T): Box<T>`. No struct can be
+// built for it until T is known, so it stands in the signature as a type
+// parameter of its own, and inference matches it against a concrete instance
+// of the same template, learning T from that instance's arguments.
+type GenericApp struct {
+	Template string
+	Args     []Type
+}
+
+var genericApps map[Type]GenericApp
+
+// RegisterGenericApp returns the placeholder for template applied to args.
+func RegisterGenericApp(template string, args []Type) Type {
+	// The name is the placeholder's identity, so a type parameter is written
+	// by its own name: Pair<A, B> and Pair<B, A> are different placeholders.
+	names := make([]string, len(args))
+	for i, a := range args {
+		if IsTypeParamType(a) {
+			names[i] = TypeParamName(a)
+		} else {
+			names[i] = DisplayType(a)
+		}
+	}
+	t := RegisterTypeParam(template + "<" + strings.Join(names, ", ") + ">")
+	genericApps[t] = GenericApp{Template: template, Args: args}
+	return t
+}
+
+func GenericAppOf(t Type) (GenericApp, bool) {
+	app, ok := genericApps[t]
+	return app, ok
 }
 
 func RegisterTypeParam(name string) Type {

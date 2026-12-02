@@ -806,12 +806,23 @@ the module because a template's name counts among the module's own and is
 prefixed like them. A child parser shares the file's alias table, which holds
 each alias's tokens, so a template naming an alias resolves it.
 
+A generic struct named in a generic signature, `Box<T>` while T is unbound, is
+a placeholder (`ast.RegisterGenericApp`): a type-parameter type, so anything
+that leaks it is caught where a type parameter would be, carrying the template
+and its arguments. Its name is its identity and writes a parameter by its own
+name — named by `DisplayType`, `Pair<A, B>` and `Pair<B, A>` were one
+placeholder and inference bound them swapped. `unifyTypeParam` matches one
+against a concrete instance through `StructDef.InstanceOf`/`InstanceArgs`. A
+struct first built while the checker instantiates a function is registered
+there and then, not at the drain, because the call that built it is checked
+first; its methods are flattened by `resolve.Instantiator`, which is why
+`checker.Instantiator` returns functions beside structs.
+
 Deliberately not supported, each with its own reason rather than a shared
 "unimplemented": a user module cannot declare a generic struct (it instantiates
 while a file is parsed, and a module is read after the main program was parsed
 — `resolveModuleFile` rejects it by name); there are no type parameter
-bounds; and a generic struct cannot appear in a generic function's signature,
-which would need structural unification through an instantiation.
+bounds.
 
 ## An interface value owns a copy, and that is why it can be stored
 

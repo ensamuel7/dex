@@ -289,9 +289,6 @@ func (c *Checker) drainPending(program *ast.Program) {
 	}
 	if len(c.pendingStructs) > 0 {
 		program.Structs = append(program.Structs, c.pendingStructs...)
-		for _, sd := range c.pendingStructs {
-			c.registerStructDef(sd)
-		}
 		c.pendingStructs = nil
 	}
 }

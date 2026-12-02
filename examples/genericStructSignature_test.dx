@@ -1,0 +1,48 @@
+struct Box<T> {
+    value: T
+
+    fn get(): T {
+        return value
+    }
+}
+
+struct Pair<A, B> {
+    left: A
+    right: B
+}
+
+fn unwrap<T>(b: Box<T>): T {
+    return b.get()
+}
+
+fn lefts<A, B>(ps: Pair<A, B>[]): A[] {
+    let out: A[] = []
+    foreach (ps as p) {
+        out.push(p.left)
+    }
+
+    return out
+}
+
+fn swap<A, B>(p: Pair<A, B>): Pair<B, A> {
+    return Pair<B, A> { left: p.right, right: p.left }
+}
+
+fn wrap<T>(x: T): Box<T> {
+    return Box<T> { value: x }
+}
+
+fn main(): void {
+    // Box<string> is first built here, while wrap is checked, and its method
+    // has to exist all the same.
+    assert(wrap("hi").get() == "hi")
+    let b: Box<int> = wrap(5)
+    assert(b.get() == 5)
+
+    assert(unwrap(Box<int> { value: 3 }) == 3)
+    assert(unwrap(Box<string> { value: "s" }) == "s")
+    let ps: Pair<string, int>[] = [Pair<string, int> { left: "a", right: 1 }]
+    assert(lefts(ps)[0] == "a")
+    let q: Pair<int, string> = swap(ps[0])
+    assert(q.left == 1 && q.right == "a")
+}

@@ -1407,15 +1407,33 @@ type Instantiator struct {
 	Generics map[string]*ast.ModuleGeneric
 }
 
-func (in Instantiator) InstantiateFunc(name string, args []ast.Type) (*ast.Function, []ast.StructDef, error) {
+func (in Instantiator) InstantiateFunc(name string, args []ast.Type) (*ast.Function, []ast.StructDef, []ast.Function, error) {
+	var fn *ast.Function
+	var structs []ast.StructDef
+	var err error
 	if mg, ok := in.Generics[name]; ok {
-		return in.instantiateModuleFunc(name, mg, args)
+		fn, structs, err = in.instantiateModuleFunc(name, mg, args)
+	} else {
+		fn, structs, err = in.Parser.InstantiateFunc(name, args)
+		if err == nil && fn != nil {
+			renameModuleRefs(fn, in.Aliases)
+		}
 	}
-	fn, structs, err := in.Parser.InstantiateFunc(name, args)
-	if err == nil && fn != nil {
-		renameModuleRefs(fn, in.Aliases)
+	if err != nil {
+		return nil, nil, nil, err
 	}
-	return fn, structs, err
+	return fn, structs, flattenMethods(structs), nil
+}
+
+// flattenMethods makes the method functions of structs an instantiation built,
+// the way FlattenStructMethods makes the program's.
+func flattenMethods(structs []ast.StructDef) []ast.Function {
+	if len(structs) == 0 {
+		return nil
+	}
+	tmp := &ast.Program{Structs: structs}
+	FlattenStructMethods(tmp)
+	return tmp.Functions
 }
 
 func RenameCCollisions(program *ast.Program) {

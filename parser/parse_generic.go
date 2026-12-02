@@ -312,11 +312,13 @@ func (p *Parser) instantiateStruct(name string, args []ast.Type) (ast.Type, erro
 		return 0, p.errorf("%s takes %d type argument(s), got %d",
 			name, len(decl.TypeParams), len(args))
 	}
+	template := ast.QualifiedStructName(decl.Module, name)
 	for _, a := range args {
 		if ast.IsTypeParamType(a) {
-			// Instantiating with a parameter still in scope: the outer template
-			// is being re-parsed, and the inner one is built when the outer is.
-			return 0, p.errorf("cannot instantiate %s with an unbound type parameter", name)
+			// A parameter still unbound: this is a generic signature being read,
+			// `fn wrap<T>(x: T): Box<T>`. The struct is built when the function
+			// is instantiated and T is known; until then a placeholder stands in.
+			return ast.RegisterGenericApp(template, args), nil
 		}
 	}
 
@@ -340,13 +342,16 @@ func (p *Parser) instantiateStruct(name string, args []ast.Type) (ast.Type, erro
 		shown[i] = ast.DisplayType(a)
 	}
 	sd.Display = name + "<" + strings.Join(shown, ", ") + ">"
+	sd.InstanceOf, sd.InstanceArgs = template, args
 	*p.instantiatedStructs = append(*p.instantiatedStructs, *sd)
 
 	t, ok := ast.LookupStructType(flat)
 	if !ok {
 		return 0, p.errorf("internal error: instantiating %s did not register %s", name, flat)
 	}
-	ast.GetStructDef(t).Display = sd.Display
+	def := ast.GetStructDef(t)
+	def.Display = sd.Display
+	def.InstanceOf, def.InstanceArgs = template, args
 	return t, nil
 }
 
@@ -396,11 +401,8 @@ func (p *Parser) InstantiateDecl(decl *ast.GenericDecl, args []ast.Type, flat st
 	before := len(*p.instantiatedStructs)
 	child := p.childParser(decl, substFor(decl, args, flat))
 	child.moduleAliases = moduleAliases
-	// Copied, not added to: the map is this parser's own.
-	child.structNames = make(map[string]bool, len(p.structNames)+len(stdTypes))
-	for name := range p.structNames {
-		child.structNames[name] = true
-	}
+	// Added to the shared map rather than a copy: an instantiation this makes
+	// has to be seen by the next one, or a struct both name is built twice.
 	for _, name := range stdTypes {
 		child.structNames[name] = true
 	}

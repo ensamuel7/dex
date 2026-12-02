@@ -604,7 +604,11 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         sqlite3* db = NULL;
         int rc = single_threaded
             ? sqlite3_open_v2(dsn, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX, NULL)
-            : sqlite3_open(dsn, &db);
+            // FULLMUTEX, because a shared connection is used by the handler
+            // pool and by spawned tasks at once, and the system library may
+            // be built multi-threaded, where sqlite3_open gives a connection
+            // no mutex of its own and two threads using it corrupt it.
+            : sqlite3_open_v2(dsn, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, NULL);
         if (rc != SQLITE_OK) {
             if (db) sqlite3_close(db);
             pthread_mutex_lock(&dex_db_mutex);

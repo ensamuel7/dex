@@ -1,0 +1,49 @@
+import "db"
+import "time"
+
+let done: int = 0
+let mu: mutex = mutex
+
+// A connection from db.open is shared by threads: four spawned tasks query it
+// at once. Opened without a mutex of its own, it crashed.
+fn main(): void {
+    let conn: int = db.open("sqlite", ":memory:")
+    assert(conn != -1)
+    db.exec(conn, "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT)")
+    db.exec(conn, "INSERT INTO users (name) VALUES ('ada')")
+
+    for (let w: int = 0; w < 4; w++) {
+        spawn {
+            let found: int = 0
+            for (let i: int = 0; i < 500; i++) {
+                let st: int = db.prepare(conn, "SELECT name FROM users WHERE id = ?")
+                db.bindInt(st, 1, 1)
+                if (db.next(st)) {
+                    found++
+                }
+
+                db.finalize(st)
+            }
+
+            mu.lock()
+            if (found == 500) {
+                done = done + 1
+            }
+
+            mu.unlock()
+        }
+    }
+
+    let waited: int = 0
+    let finished: int = 0
+    while (finished < 4 && waited < 200) {
+        time.sleep(50)
+        waited++
+        mu.lock()
+        finished = done
+        mu.unlock()
+    }
+
+    assert(finished == 4)
+    db.close(conn)
+}

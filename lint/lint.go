@@ -94,6 +94,10 @@ func (f Finding) Error() string {
 type Options struct {
 	// Disable turns individual rules off by name.
 	Disable map[string]bool
+	// Library says the program is one module's file read on its own, as an
+	// editor reads it: its public functions are for other files, which may pass
+	// them as values, so their parameters are a contract here.
+	Library bool
 }
 
 // Run analyses a checked program and returns its findings, ordered by position

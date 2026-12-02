@@ -414,6 +414,9 @@ type Program struct {
 	// kinds; re-parsing reuses the type resolution the parser already does.
 	GenericFuncs   []GenericDecl
 	GenericStructs []GenericDecl
+	// TypeAliases names the aliases this file declares, for an editor; the
+	// types they stand for are parsed in place where they are used.
+	TypeAliases []string
 	// ModuleGenerics holds what instantiating a user module's generic function
 	// needs beyond its template, keyed by the flat name it is merged under in
 	// GenericFuncs (`route_guard`).

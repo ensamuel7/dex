@@ -773,7 +773,16 @@ func (s *Server) diagnose(uri string, text string) {
 	// nothing reads, an exception nothing handles. This runs only once the
 	// checker is happy, because the throw analysis reads the struct types the
 	// checker resolves.
-	for _, f := range lint.Run(program, lint.Options{}) {
+	// A file with no main is a module, opened on its own: what passes its
+	// functions around is in other files.
+	library := true
+	for _, fn := range program.Functions {
+		if fn.Name == "main" {
+			library = false
+			break
+		}
+	}
+	for _, f := range lint.Run(program, lint.Options{Library: library}) {
 		result := makeDiagnosticForFileWithSource(f.Error(), filePath, text)
 		if result.file != "" {
 			continue

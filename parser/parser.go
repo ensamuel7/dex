@@ -315,7 +315,7 @@ func (p *Parser) Parse() (program *ast.Program, errs []error) {
 	for !p.atEnd() {
 		switch {
 		case IsAliasDecl(p.tokens, p.pos):
-			if err := p.parseAliasDecl(); err != nil {
+			if err := p.parseAliasDecl(program); err != nil {
 				p.recordError(err)
 				p.synchronize()
 			}

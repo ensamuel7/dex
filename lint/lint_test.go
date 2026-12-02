@@ -1298,3 +1298,23 @@ fn main(): void {
 		t.Errorf("got %d findings, want the template's one: %s", n, detail(findings))
 	}
 }
+
+func TestALibrarysPublicFunctionsAreItsContract(t *testing.T) {
+	source := `
+fn show(req: string, ctx: int): string {
+    return "x"
+}
+
+private fn helper(unused: int): int {
+    return 1
+}
+
+fn use(): int {
+    return helper(1)
+}
+`
+	findings := lintSource(t, source, Options{Library: true})
+	if len(findings) != 1 || !strings.Contains(findings[0].Msg, "'unused'") {
+		t.Errorf("a module read alone: %s", detail(findings))
+	}
+}

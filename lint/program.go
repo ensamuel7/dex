@@ -72,6 +72,9 @@ func (l *linter) usedAsValue(name string) bool {
 // called. A struct method is passed by its own name — ws.handleConnect(onOpen)
 // — and merged under a flat one, so both spellings have to be tried.
 func (l *linter) valueUse(fn *ast.Function) bool {
+	if l.opts.Library && !fn.IsPrivate {
+		return true
+	}
 	if l.usedAsValue(fn.Name) {
 		return true
 	}

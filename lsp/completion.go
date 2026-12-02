@@ -462,6 +462,36 @@ func moduleMemberCompletions(modFile string, autoImport []TextEdit) []Completion
 		})
 	}
 
+	for _, gd := range program.GenericFuncs {
+		if gd.IsPrivate {
+			continue
+		}
+		items = append(items, CompletionItem{
+			Label:               gd.Name,
+			Kind:                CompletionKindFunction,
+			Detail:              withAutoImportNote("fn "+gd.Name+"<"+strings.Join(gd.TypeParams, ", ")+">", autoImport),
+			AdditionalTextEdits: autoImport,
+		})
+	}
+
+	for _, gd := range program.GenericStructs {
+		items = append(items, CompletionItem{
+			Label:               gd.Name,
+			Kind:                CompletionKindType,
+			Detail:              withAutoImportNote("Generic struct "+gd.Name+"<"+strings.Join(gd.TypeParams, ", ")+">", autoImport),
+			AdditionalTextEdits: autoImport,
+		})
+	}
+
+	for _, name := range program.TypeAliases {
+		items = append(items, CompletionItem{
+			Label:               name,
+			Kind:                CompletionKindType,
+			Detail:              withAutoImportNote("Type alias", autoImport),
+			AdditionalTextEdits: autoImport,
+		})
+	}
+
 	return items
 }
 

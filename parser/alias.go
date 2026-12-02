@@ -71,9 +71,10 @@ func (p *Parser) scanAliases() {
 // parseAliasDecl consumes `type Name = T` at the top level. The type is parsed
 // here as well as at each use, so a mistake in it is reported even when nothing
 // uses it yet.
-func (p *Parser) parseAliasDecl() error {
+func (p *Parser) parseAliasDecl(program *ast.Program) error {
 	p.advance() // consume 'type'
 	name := p.current().Value
+	program.TypeAliases = append(program.TypeAliases, name)
 	p.advance() // consume the name
 	p.advance() // consume '='
 	_, err := p.aliasType(name, "", p.tokens, p.pos)

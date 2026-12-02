@@ -409,6 +409,27 @@ func (g *Generator) typeOfExpr(expr ast.Expr) ast.Type {
 		if e.Recv != nil && e.ResolvedType != 0 {
 			return e.ResolvedType
 		}
+		// TypeInt is ResolvedType's zero value, so an int result reads as
+		// unresolved: items[0].tags.len() was appended to a string as void.
+		// An array's or string's built-in methods are typed from the receiver.
+		if e.Recv != nil {
+			recvType := g.typeOfExpr(e.Recv)
+			if ast.IsArrayType(recvType) {
+				switch e.Name {
+				case "len", "indexOf":
+					return ast.TypeInt
+				case "contains":
+					return ast.TypeBool
+				case "pop":
+					return ast.ElementType(recvType)
+				}
+			}
+			if recvType == ast.TypeString {
+				if t, ok := stringMethodType(e.Name); ok {
+					return t
+				}
+			}
+		}
 		// Map method calls
 		if e.Module != "" {
 			if mapType, ok := g.mapVars[e.Module]; ok {

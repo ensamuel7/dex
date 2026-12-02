@@ -736,7 +736,8 @@ func (g *Generator) genCallExpr(out *strings.Builder, e *ast.CallExpr) {
 					g.genStructArrayLitElem(out, e.Module, elemType, e.Args[0])
 					return
 				case "len":
-					out.WriteString(fmt.Sprintf("%s->len", e.Module))
+					// An array field no literal set is null; its length is 0.
+					out.WriteString(fmt.Sprintf("(%s ? %s->len : 0)", e.Module, e.Module))
 					return
 				case "pop":
 					out.WriteString(fmt.Sprintf("(*(%s*)dex_array_struct_pop(%s))", g.cType(elemType), e.Module))
@@ -766,7 +767,8 @@ func (g *Generator) genCallExpr(out *strings.Builder, e *ast.CallExpr) {
 					out.WriteString(")")
 					return
 				case "len":
-					out.WriteString(fmt.Sprintf("%s->len", e.Module))
+					// An array field no literal set is null; its length is 0.
+					out.WriteString(fmt.Sprintf("(%s ? %s->len : 0)", e.Module, e.Module))
 					return
 				case "pop":
 					popFn := g.arrayPopFunc(arrType)

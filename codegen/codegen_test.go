@@ -810,7 +810,7 @@ func TestCodegenForeachValueOnly(t *testing.T) {
 			let x: int = n
 		}
 	}`)
-	assertContains(t, out, "for (int _foreach_idx_0 = 0; _foreach_idx_0 < a->len; _foreach_idx_0++)")
+	assertContains(t, out, "for (int _foreach_idx_0 = 0; _foreach_idx_0 < (a ? a->len : 0); _foreach_idx_0++)")
 	assertContains(t, out, "int n = a->data[_foreach_idx_0];")
 }
 

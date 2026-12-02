@@ -1,0 +1,28 @@
+struct Tag {
+    name: string
+}
+
+struct Item {
+    id: int
+    tags: Tag[]
+    names: string[]
+}
+
+fn main(): void {
+    // An array field a literal leaves out is null, and reads as empty.
+    let it: Item = Item { id: 1 }
+    assert(it.tags.len() == 0)
+    assert(it.names.len() == 0)
+
+    let seen: int = 0
+    foreach (it.tags as t) {
+        seen++
+    }
+    assert(seen == 0)
+
+    // Through an element, and appended to a string.
+    let items: Item[] = [Item {}, Item { tags: [Tag { name: "a" }] }]
+    assert(items[0].tags.len() == 0)
+    assert("n" + items[1].tags.len() == "n1")
+    assert("s" + items[1].tags[0].name.len() == "s1")
+}

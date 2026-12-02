@@ -321,8 +321,9 @@ func (g *Generator) genStmtInner(out *strings.Builder, stmt ast.Stmt, indent int
 			g.registerScopeVar(out, prefix, arrExpr, arrType)
 		}
 
-		out.WriteString(fmt.Sprintf("%sfor (int %s = 0; %s < %s->len; %s++) {\n",
-			prefix, idxVar, idxVar, arrExpr, idxVar))
+		// A null array, such as a field no literal set, is iterated as empty.
+		out.WriteString(fmt.Sprintf("%sfor (int %s = 0; %s < (%s ? %s->len : 0); %s++) {\n",
+			prefix, idxVar, idxVar, arrExpr, arrExpr, idxVar))
 		savedLoop := g.isInLoop
 		savedDepth := g.loopDepth
 		savedTryDepth := g.loopTryDepth

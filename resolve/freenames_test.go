@@ -42,7 +42,9 @@ fn main(): void {}
 func freeVars(names map[string]bool) []string {
 	var out []string
 	for n := range names {
-		if n != "use" {
+		// The fixture's functions and constructors, which FreeNames may report
+		// and its callers discard as not being variables.
+		if n != "use" && n != "Oops" && n != "print" {
 			out = append(out, n)
 		}
 	}
@@ -60,6 +62,7 @@ func TestFreeNames(t *testing.T) {
 		{"expression", `use(a + b)`, []string{"a", "b"}},
 		{"a try body and its catch", `try { use(a) } catch (e: Oops) { use(b) } finally { use(c) }`, []string{"a", "b", "c"}},
 		{"a throw", `throw Oops("${a}")`, []string{"a"}},
+		{"a function value called", `f(1)`, []string{"f"}},
 		{"a switch tag and its cases", `switch (k) {
             case 1: { use(a) }
             default: { use(b) }

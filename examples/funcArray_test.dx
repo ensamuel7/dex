@@ -1,0 +1,54 @@
+type Step = fn(int): int
+
+struct Counter {
+    by: int
+
+    fn bump(x: int): int {
+        return x + by
+    }
+}
+
+fn twice(x: int): int {
+    return x * 2
+}
+
+fn adder(n: int): Step {
+    return fn(x: int): int {
+        return x + n
+    }
+}
+
+fn run(steps: Step[], x: int): int {
+    let v: int = x
+    foreach (steps as s) {
+        v = s(v)
+    }
+
+    return v
+}
+
+fn build(): Step[] {
+    let c: Counter = Counter { by: 100 }
+    return [twice, adder(1), c.bump]
+}
+
+fn main(): void {
+    let steps: Step[] = build()
+    assert(run(steps, 1) == 103)
+    steps.push(adder(1000))
+    assert(steps.len() == 4)
+    steps[0] = adder(5)
+    assert(run(steps, 1) == 1107)
+
+    // Still callable once the array no longer holds it.
+    let removed: Step = steps[1]
+    steps.remove(1)
+    assert(removed(0) == 1)
+    assert(run(steps, 0) == 1105)
+
+    let empty: Step[] = []
+    assert(run(empty, 9) == 9)
+    let first: Step = steps[0]
+    assert(first(1) == 6)
+    assert("${steps}" == "[<fn>, <fn>, <fn>]")
+}

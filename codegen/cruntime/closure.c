@@ -23,6 +23,11 @@ static DexClosure* dex_closure_new(void* fn, void* env) {
     return c;
 }
 
+// An array of function values owns each element; this is its element cleanup.
+static void dex_closure_elem_cleanup(void* ptr) {
+    dex_release(*(DexClosure**)ptr);
+}
+
 // Refcounted so a closure can be copied and stored freely. destroy is generated
 // per environment type and releases whatever heap values were captured.
 static void* dex_closure_env_alloc(size_t size, void (*destroy)(void*)) {

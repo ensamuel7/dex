@@ -208,10 +208,16 @@ func preRegisterStructsFromFile(mod *Mod, filePath string, ids map[string]string
 		return
 	}
 
-	lex := lexer.New(string(source))
+	lex := lexer.NewWithFile(string(source), filePath)
 	tokens, err := lex.Tokenize()
 	if err != nil {
 		return
+	}
+
+	for i := range tokens {
+		if parser.IsAliasDecl(tokens, i) {
+			parser.RegisterModuleAlias(module, tokens[i+1].Value, tokens[i+3:])
+		}
 	}
 
 	// Placeholders; the full definitions are filled in when the modules are

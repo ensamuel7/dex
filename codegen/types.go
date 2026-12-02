@@ -313,6 +313,9 @@ func (g *Generator) structArrayCleanupFunc(elemType ast.Type) string {
 	if ast.IsPayloadEnumType(elemType) {
 		return enumElemCleanupName(ast.EnumName(elemType))
 	}
+	if ast.IsFuncType(elemType) {
+		return "dex_closure_elem_cleanup"
+	}
 	def := ast.GetStructDef(elemType)
 	if def == nil {
 		return "NULL"

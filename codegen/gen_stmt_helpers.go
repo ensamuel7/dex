@@ -656,7 +656,8 @@ func (g *Generator) emitRetainPushedStructFields(out *strings.Builder, target st
 	}
 	// A payload enum element is one pointer, not a struct with fields: the
 	// array takes a reference to the box unless the element already minted one.
-	if ast.IsPayloadEnumType(elemType) {
+	// A function value is the same.
+	if ast.IsPayloadEnumType(elemType) || ast.IsFuncType(elemType) {
 		if g.borrowsHeapValue(elem) {
 			out.WriteString(fmt.Sprintf("dex_retain(%s); ", target))
 		}

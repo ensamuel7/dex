@@ -39,6 +39,11 @@ type Parser struct {
 	// force while one is being re-parsed for an instantiation. Both are shared
 	// with a child parser so a template can instantiate another one.
 	genericStructs map[string]*ast.GenericDecl
+	// localAliases maps an alias this file declares to where its type starts;
+	// aliasCache and aliasBusy are alias.go's. See there.
+	localAliases map[string]int
+	aliasCache   map[string]ast.Type
+	aliasBusy    map[string]bool
 	genericFuncs   map[string]*ast.GenericDecl
 	subst          genericSubst
 	// instantiatedStructs collects the struct definitions built by parse-time
@@ -275,6 +280,8 @@ func (p *Parser) Parse() (program *ast.Program, errs []error) {
 		errs = p.errors
 	}()
 
+	p.scanAliases()
+
 	// Parse import declarations
 	for p.check(token.TokenImport) {
 		importPos := p.nodePos()
@@ -306,6 +313,11 @@ func (p *Parser) Parse() (program *ast.Program, errs []error) {
 	// forced below it, and nothing about the grammar requires the separation.
 	for !p.atEnd() {
 		switch {
+		case IsAliasDecl(p.tokens, p.pos):
+			if err := p.parseAliasDecl(); err != nil {
+				p.recordError(err)
+				p.synchronize()
+			}
 		// Captured before the ordinary cases, because a generic declaration is
 		// not parsed where it is written — it is re-parsed per instantiation.
 		case p.isGenericDeclAheadAny():
@@ -1057,6 +1069,21 @@ func (p *Parser) parseType() (ast.Type, error) {
 		// parameter inside its own declaration.
 		if t, ok := p.subst.types[name]; ok {
 			p.advance()
+			base = t
+		} else if t, isAlias, err := p.localAlias(name); isAlias {
+			if err != nil {
+				return 0, err
+			}
+			p.advance()
+			base = t
+		} else if p.pos+2 < len(p.tokens) && p.tokens[p.pos+1].Kind == token.TokenDot && p.tokens[p.pos+2].Kind == token.TokenIdent && p.isModuleAlias(name, p.tokens[p.pos+2].Value) {
+			t, _, err := p.moduleAlias(p.moduleIdentity(name), p.tokens[p.pos+2].Value)
+			if err != nil {
+				return 0, err
+			}
+			p.advance() // consume module name
+			p.advance() // consume '.'
+			p.advance() // consume alias name
 			base = t
 		} else if _, isGeneric := p.genericStructs[name]; isGeneric {
 			// `Box<int>` in a type position: the instantiation is built here

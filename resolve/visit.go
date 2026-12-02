@@ -70,7 +70,8 @@ func readOnly(fn func(ast.Expr)) func(ast.Expr) ast.Expr {
 // one block is still free in a sibling of that block, which is why this follows
 // scope rather than collecting one set of uses and one of definitions. A
 // statement naming its target as a plain string (`x = 1`, `x++`) counts as a
-// use, as does a method call's receiver, which is held in CallExpr.Module.
+// use, as does a method call's receiver, which is held in CallExpr.Module, and
+// the name an unqualified call is made through.
 //
 // The result may hold names that are not variables at all, a module's or a
 // function's. The caller knows which names mean a variable.
@@ -109,6 +110,11 @@ func FreeNames(body []ast.Stmt) map[string]bool {
 			if e.Module != "" {
 				head, _, _ := strings.Cut(e.Module, ".")
 				use(head)
+			} else {
+				// `f(x)` where f is a local holding a function: the call is its
+				// only use, and a lambda that missed it called a C function
+				// named f instead of the value it closed over.
+				use(e.Name)
 			}
 		}
 		return nil

@@ -1,0 +1,44 @@
+import "modules/pipeline"
+
+type Count = int
+type Ints = int[]
+type Pick = fn(Ints): Count
+
+fn first(xs: Ints): Count {
+    return xs[0]
+}
+
+fn loud(r: pipeline.Request, next: pipeline.Handler): string {
+    return next(r).toUpper()
+}
+
+fn tagged(r: pipeline.Request, next: pipeline.Handler): string {
+    return "<" + next(r) + ">"
+}
+
+fn home(r: pipeline.Request): string {
+    return "home " + r.path
+}
+
+fn main(): void {
+    let p: Pick = first
+    assert(p([7, 8]) == 7)
+
+    let n: Count = 3
+    let m: int = n + 1
+    assert(m == 4)
+
+    let none: pipeline.Middleware[] = []
+    pipeline.add("/", none, home)
+    pipeline.add("/both", [loud, tagged], home)
+    pipeline.add("/inner", [tagged, loud], fn(r: pipeline.Request): string {
+        return r.path.substring(1, 2)
+    })
+    assert(pipeline.dispatch("/") == "home /")
+    assert(pipeline.dispatch("/both") == "<HOME /BOTH>")
+    assert(pipeline.dispatch("/inner") == "<I>")
+    assert(pipeline.dispatch("/nope") == "404")
+
+    let maybe: pipeline.Handler? = null
+    assert(maybe == null)
+}

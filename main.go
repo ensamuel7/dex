@@ -442,6 +442,7 @@ func frontend(filename string) (*ast.Program, error) {
 	ast.ResetMapTypes()
 	ast.ResetEnumTypes()
 	ast.ResetHandleTypes()
+	parser.ResetTypeAliases()
 
 	// Register module-provided struct types (e.g. HttpResponse)
 	stdlib.RegisterAllModuleTypes()

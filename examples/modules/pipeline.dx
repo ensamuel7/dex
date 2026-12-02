@@ -1,0 +1,39 @@
+struct Request {
+    path: string
+}
+
+type Handler = fn(Request): string
+type Middleware = fn(Request, Handler): string
+
+struct Route {
+    path: string
+    handler: Handler
+}
+
+let routes: Route[] = []
+
+fn add(path: string, middleware: Middleware[], h: Handler): void {
+    let wrapped: Handler = h
+
+    for (let i: int = middleware.len() - 1; i >= 0; i--) {
+        wrapped = wrap(middleware[i], wrapped)
+    }
+
+    routes.push(Route { path: path, handler: wrapped })
+}
+
+fn wrap(mw: Middleware, next: Handler): Handler {
+    return fn(r: Request): string {
+        return mw(r, next)
+    }
+}
+
+fn dispatch(path: string): string {
+    foreach (routes as r) {
+        if (r.path == path) {
+            return r.handler(Request { path: path })
+        }
+    }
+
+    return "404"
+}

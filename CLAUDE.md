@@ -343,6 +343,28 @@ hint in the editor) reports that difference. `StructDef.Pos` and
 `StructDef.Annotations` exist for the rule; a generic struct's instantiations
 share their template's position, so the rule reports a position once.
 
+## Type aliases are parsed where they are used
+
+`type Name = T` (`parser/alias.go`) leaves nothing in the AST: at each use the
+parser reads the alias's tokens and parses `T` in its place, so suffixes,
+`Handler[]` and `Handler?`, follow for free and codegen never hears of it. The
+tokens are found by a pre-scan (`scanAliases`), which is what lets a use precede
+its declaration. Another module's aliases come from the pre-registration walk
+(`RegisterModuleAlias`, reset by `ResetTypeAliases` beside the `ast` resets in
+`main.go` and the LSP), and are parsed with `p.module` set to that module, so a
+bare name inside means that module's own type or alias. The external-module
+form `type Db closed by "f"` has no `=`, which is how `IsAliasDecl` tells them
+apart. An alias naming another module through an import alias resolves that
+qualifier against the reading file's imports, not the declaring file's.
+
+An array of function values is a struct array, as an array of payload enums is:
+the element is the `DexClosure*`, `dex_closure_elem_cleanup` releases it, and a
+borrowed element is retained on push (`emitRetainPushedStructFields`).
+
+`FreeNames` counts the name an unqualified call is made through. It did not,
+so a lambda calling a function-typed parameter it closed over, `mw(r, next)`,
+never captured `mw` and compiled to a call to a C function of that name.
+
 ## Blank lines the formatter adds
 
 Besides the blank line before a top-level declaration and after the imports,

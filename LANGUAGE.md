@@ -1701,11 +1701,49 @@ let res: http.HttpResponse = r.handler(req)    // calls the function r holds
 r.handler = fn(req: http.HttpRequest): http.HttpResponse { return notFound() }
 ```
 
+An array holds function values like any others, and a closure stays callable
+after the array lets it go:
+
+```dex
+let steps: Step[] = [twice, adder(1), counter.bump]
+steps.push(fn(x: int): int { return x - 1 })
+foreach (steps as s) {
+    v = s(v)
+}
+```
+
 `r.handler(req)` calls the field. A method of the same name would win, so adding
 a field never changes what an existing call means. Inside the struct's methods
 the field is called bare, `handler(req)`, the way a sibling method is. Printing
 such a struct shows the field as `<fn>`, and `json.encode` leaves it out, as
 `JSON.stringify` does.
+
+### Type aliases
+
+`type` gives a type a second name. It is a name and nothing more: a `Handler`
+and the type it stands for are the same type, so any function of that shape is
+one, with no wrapping:
+
+```dex
+type Handler = fn(http.HttpRequest): http.HttpResponse
+type Middleware = fn(http.HttpRequest, Handler): http.HttpResponse
+
+struct Route {
+    path: string
+    handler: Handler
+}
+
+let stack: Middleware[] = [auth.check, throttle.limit]
+route("/users", users.index)          // users.index is a Handler
+```
+
+A function type written out, `fn(int): int[]`, returns an `int[]`; an array of
+functions is written through an alias, `Step[]`, which is what aliases are for.
+`Handler?` and `Handler[]` work as on any type.
+
+An alias belongs to the module that declares it, as a struct does: another file
+writes `route.Handler`. Declarations may come in any order, and one alias may
+name another; one that leads back to itself is an error.
 
 ## Generics
 

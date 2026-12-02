@@ -342,6 +342,11 @@ func ArrayTypeOf(elem Type) Type {
 		if IsInterfaceType(elem) {
 			return StructArrayTypeOf(elem)
 		}
+		// A function value is one refcounted pointer, as a payload enum is, so
+		// it rides the same array: the element cleanup releases it.
+		if IsFuncType(elem) {
+			return StructArrayTypeOf(elem)
+		}
 		// `T[]` in a generic signature. The entry exists only so inference can
 		// read the element back out and match it against the argument's; the
 		// instantiation re-parses with T bound, which produces a real array

@@ -1153,6 +1153,7 @@ func resetTypeRegistries() {
 	ast.ResetMapTypes()
 	ast.ResetEnumTypes()
 	ast.ResetHandleTypes()
+	parser.ResetTypeAliases()
 	stdlib.RegisterAllModuleTypes()
 	ast.RegisterExceptionType()
 }

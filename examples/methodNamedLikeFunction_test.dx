@@ -1,0 +1,6 @@
+import "modules/finder"
+
+fn main(): void {
+    assert(finder.find(5) == 105)
+    assert(finder.limit(2) == 201)
+}

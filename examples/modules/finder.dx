@@ -1,0 +1,25 @@
+// A module whose functions share names with the methods of the struct it
+// returns: query().find(id) is the method, not this module's find.
+struct Finder {
+    base: int
+
+    fn find(id: int): int {
+        return base + id
+    }
+
+    fn limit(n: int): Finder {
+        return Finder { base: base * n }
+    }
+}
+
+fn query(): Finder {
+    return Finder { base: 100 }
+}
+
+fn find(id: int): int {
+    return query().find(id)
+}
+
+fn limit(n: int): int {
+    return query().limit(n).find(1)
+}

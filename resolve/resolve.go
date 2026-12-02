@@ -1015,7 +1015,10 @@ func renameInStmt(stmt ast.Stmt, modNames map[string]bool, prefix func(string) s
 				e.Name = prefix(e.Name)
 			}
 		case *ast.CallExpr:
-			if e.Module == "" && modNames[e.Name] {
+			// A method on an expression, query().find(id), carries its receiver
+			// in Recv and no Module; its name is the method's, never the
+			// module's function of the same name.
+			if e.Module == "" && e.Recv == nil && modNames[e.Name] {
 				e.Name = prefix(e.Name)
 			}
 			// A method call on a module-level value carries its receiver as a

@@ -1925,6 +1925,21 @@ fn swap<A, B>(p: Pair<A, B>): Pair<B, A> {
 unwrap(Box<int> { value: 3 })      // T is int
 ```
 
+### Defaults in a generic function
+
+A generic function's trailing parameters can have defaults, as any function's
+can. A parameter left out takes its default before the type arguments are
+inferred, so the default is checked like an argument:
+
+```dex
+fn hasMany<P, C>(parents: P[], related: Query<C>, foreignKey: string, localKey: string = "id"): Many<C> {
+    ...
+}
+
+hasMany(users, posts, "user_id")          // localKey is "id"
+hasMany(users, posts, "author_id", "uid")
+```
+
 ### Generic functions in modules
 
 A module may declare a generic function, and any file calls it like the

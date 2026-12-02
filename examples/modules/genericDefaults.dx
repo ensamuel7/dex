@@ -1,0 +1,13 @@
+// Generic functions with default parameters, called from another module.
+
+fn label<T>(x: T, prefix: string = "item", n: int = 1): string {
+    return prefix + "${n}"
+}
+
+fn firstOr<T>(xs: T[], fallback: T): T {
+    if (xs.len() == 0) {
+        return fallback
+    }
+
+    return xs[0]
+}

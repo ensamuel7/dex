@@ -1,0 +1,24 @@
+import "modules/genericDefaults"
+
+fn local<T>(x: T, times: int = 2): T[] {
+    let out: T[] = []
+    for (let i: int = 0; i < times; i++) {
+        out.push(x)
+    }
+
+    return out
+}
+
+fn main(): void {
+    // A trailing parameter left out takes its default.
+    assert(local("a").len() == 2)
+    assert(local(7, 3).len() == 3)
+
+    // Through a module, with none, one or both defaults given.
+    assert(genericDefaults.label(1) == "item1")
+    assert(genericDefaults.label("x", "row") == "row1")
+    assert(genericDefaults.label(true, "row", 4) == "row4")
+
+    let none: int[] = []
+    assert(genericDefaults.firstOr(none, 9) == 9)
+}

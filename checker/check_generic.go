@@ -56,6 +56,11 @@ func (c *Checker) isGenericFunc(name string) bool {
 // instantiation. The return value is the instantiation's return type.
 func (c *Checker) checkGenericCall(e *ast.CallExpr) (ast.Type, error) {
 	decl := c.genericFuncs[e.Name]
+	// Trailing parameters left out take their defaults before inference, so
+	// a default is checked, and can bind a type parameter, like an argument.
+	for len(e.Args) < len(decl.Params) && decl.Params[len(e.Args)].DefaultValue != nil {
+		e.Args = append(e.Args, decl.Params[len(e.Args)].DefaultValue)
+	}
 	if len(e.Args) != len(decl.Params) {
 		return 0, c.errAt(e.Pos, "%s() takes exactly %d argument(s), got %d",
 			displayGeneric(decl), len(decl.Params), len(e.Args))

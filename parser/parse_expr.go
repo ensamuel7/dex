@@ -415,6 +415,32 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 			return &ast.StructLitExpr{Pos: pos, Name: flat, FieldNames: fieldNames, FieldValues: fieldValues}, nil
 		}
 
+		// A literal of another module's generic struct, box.Box<int> { ... }:
+		// the instantiation is built as it is in a type position, and the
+		// literal names it. Anything else after module.Name<...> is left to
+		// the paths below.
+		if p.check(token.TokenDot) && p.pos+2 < len(p.tokens) && p.tokens[p.pos+1].Kind == token.TokenIdent && p.tokens[p.pos+2].Kind == token.TokenLt {
+			if decl, tmpl := p.moduleStructTemplate(name, p.tokens[p.pos+1].Value); decl != nil {
+				saved := p.pos
+				p.advance() // consume '.'
+				p.advance() // consume the template's name
+				args, err := p.parseTypeArgList()
+				if err == nil && p.check(token.TokenLBrace) {
+					t, err := p.instantiateTemplate(decl, tmpl, args)
+					if err != nil {
+						return nil, err
+					}
+					p.advance() // consume '{'
+					fieldNames, fieldValues, err := p.parseStructLitFields()
+					if err != nil {
+						return nil, err
+					}
+					return &ast.StructLitExpr{Pos: pos, Name: ast.StructName(t), FieldNames: fieldNames, FieldValues: fieldValues}, nil
+				}
+				p.pos = saved
+			}
+		}
+
 		// Check for qualified call or field access: ident.something
 		// Supports chaining: ident.field.field, ident.field.method(), etc.
 		if p.check(token.TokenDot) {
@@ -960,4 +986,35 @@ func (p *Parser) parseEnumCtorArgs() ([]ast.Expr, bool, error) {
 		return nil, true, err
 	}
 	return args, true, nil
+}
+
+// parseStructLitFields reads `field: value, ...}` after a literal's opening
+// brace, through the closing one.
+func (p *Parser) parseStructLitFields() ([]string, []ast.Expr, error) {
+	var fieldNames []string
+	var fieldValues []ast.Expr
+	if !p.check(token.TokenRBrace) {
+		for {
+			fn, err := p.expectIdent()
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := p.expect(token.TokenColon); err != nil {
+				return nil, nil, err
+			}
+			val, err := p.parseExpr(0)
+			if err != nil {
+				return nil, nil, err
+			}
+			fieldNames = append(fieldNames, fn)
+			fieldValues = append(fieldValues, val)
+			if !p.match(token.TokenComma) {
+				break
+			}
+		}
+	}
+	if err := p.expect(token.TokenRBrace); err != nil {
+		return nil, nil, err
+	}
+	return fieldNames, fieldValues, nil
 }

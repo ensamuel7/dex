@@ -1,0 +1,19 @@
+import "modules/boxed"
+
+fn wrap<R>(items: R[]): boxed.Boxed<R> {
+    return boxed.Boxed<R> { items: items, n: items.len() }
+}
+
+fn main(): void {
+    // A literal of another module's generic struct, with its type argument
+    // written or taken from a generic function's.
+    let b: boxed.Boxed<int> = boxed.Boxed<int> { items: [1, 2], n: 2 }
+    assert(b.n == 2 && b.items[1] == 2)
+
+    let w: boxed.Boxed<string> = wrap(["a", "b", "c"])
+    assert(w.n == 3 && w.items[2] == "c")
+
+    // A comparison that starts like one is still a comparison.
+    let lt: bool = b.n < w.n
+    assert(lt)
+}

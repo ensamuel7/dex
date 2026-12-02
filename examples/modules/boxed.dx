@@ -1,0 +1,5 @@
+// A generic struct another module builds literals of.
+struct Boxed<T> {
+    items: T[]
+    n: int
+}

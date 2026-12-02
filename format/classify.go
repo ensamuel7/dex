@@ -442,7 +442,7 @@ func followsType(k token.TokenKind) bool {
 	switch k {
 	case token.TokenLParen, token.TokenLBrace, token.TokenAssign, token.TokenRParen,
 		token.TokenComma, token.TokenRBracket, token.TokenGt, token.TokenSemicolon,
-		token.TokenLBracket:
+		token.TokenLBracket, token.TokenThrows:
 		return true
 	}
 	return false

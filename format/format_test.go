@@ -108,6 +108,11 @@ func TestCanonicalShape(t *testing.T) {
 			want: "fn f() {\n    let b: Box<int> = Box<int> { value: 1 }\n}\n",
 		},
 		{
+			name: "a type argument list before throws is not a comparison",
+			in:   "fn f(): relation.Many<Post> throws Exception {\n    return x\n}\n",
+			want: "fn f(): relation.Many<Post> throws Exception {\n    return x\n}\n",
+		},
+		{
 			name: "a comparison is not a type argument list",
 			in:   "fn f(): bool {\n    return a<b\n}\n",
 			want: "fn f(): bool {\n    return a < b\n}\n",

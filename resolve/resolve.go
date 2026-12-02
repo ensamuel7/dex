@@ -307,6 +307,7 @@ func seedOne(p *parser.Parser, flat, kind string) {
 // ResolveUserModules finds non-stdlib imports, parses their .dx files,
 // prefixes their functions, and merges them into the main program.
 func ResolveUserModules(program *ast.Program, sourceDir string) error {
+	moduleFunctions = map[string]map[string]bool{}
 	visited := map[string]bool{}
 	processing := map[string]bool{}
 	owners := map[string]string{}
@@ -801,6 +802,14 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	for _, gd := range modProgram.GenericFuncs {
 		ownNames[gd.Name] = true
 	}
+	funcs := map[string]bool{}
+	for _, fn := range modProgram.Functions {
+		funcs[fn.Name] = true
+	}
+	for _, gd := range modProgram.GenericFuncs {
+		funcs[gd.Name] = true
+	}
+	moduleFunctions[moduleName] = funcs
 	scope := &ast.ModuleScope{Module: moduleName, Aliases: aliases, Renames: names, OwnNames: ownNames, StdTypes: typeNames}
 	if program.ModuleScopes == nil {
 		program.ModuleScopes = map[string]*ast.ModuleScope{}
@@ -979,11 +988,17 @@ func containsImport(imports []ast.Import, path string) bool {
 
 // Rewrites every reference to one of this module's own top-level names into the
 // flat, prefixed name it is merged under.
+// moduleFunctions is each module's function names. A dotted call is a method
+// on one of the module's values only when its head names a variable: a
+// function has no methods, so queue.register in a module with its own
+// fn queue is still the imported queue module's register.
+var moduleFunctions = map[string]map[string]bool{}
+
 func prefixCallsInStmt(stmt ast.Stmt, moduleName string, modNames map[string]bool) {
-	renameInStmt(stmt, modNames, func(name string) string { return moduleName + "_" + name })
+	renameInStmt(stmt, modNames, moduleFunctions[moduleName], func(name string) string { return moduleName + "_" + name })
 }
 
-func renameInStmt(stmt ast.Stmt, modNames map[string]bool, prefix func(string) string) {
+func renameInStmt(stmt ast.Stmt, modNames map[string]bool, funcs map[string]bool, prefix func(string) string) {
 
 	stmtFn := func(st ast.Stmt) {
 		// Assignment targets and increment/decrement targets are bare names
@@ -1031,7 +1046,7 @@ func renameInStmt(stmt ast.Stmt, modNames map[string]bool, prefix func(string) s
 					rest = head[dot:]
 					head = head[:dot]
 				}
-				if modNames[head] {
+				if modNames[head] && !funcs[head] {
 					e.Module = prefix(head) + rest
 				}
 			}
@@ -1602,7 +1617,7 @@ func RenameCCollisions(program *ast.Program) {
 		fn := &program.Functions[i]
 		visible := withoutShadowed(names, fn)
 		for _, stmt := range fn.Body {
-			renameInStmt(stmt, visible, rename)
+			renameInStmt(stmt, visible, nil, rename)
 		}
 		if to, ok := renames[fn.Name]; ok {
 			fn.Name = to
@@ -1611,7 +1626,7 @@ func RenameCCollisions(program *ast.Program) {
 	for i := range program.GlobalLets {
 		gl := &program.GlobalLets[i]
 		if gl.Value != nil {
-			renameInStmt(&ast.ExprStmt{Expr: gl.Value}, names, rename)
+			renameInStmt(&ast.ExprStmt{Expr: gl.Value}, names, nil, rename)
 		}
 		if to, ok := renames[gl.Name]; ok {
 			gl.Name = to

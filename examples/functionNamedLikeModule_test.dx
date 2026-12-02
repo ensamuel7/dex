@@ -1,0 +1,8 @@
+import "modules/tallies"
+import "modules/counter"
+
+fn main(): void {
+    counter.reset()
+    assert(tallies.counter() == 2)
+    assert(tallies.counter() == 4)
+}

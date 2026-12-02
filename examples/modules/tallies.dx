@@ -1,0 +1,8 @@
+// A module whose own function is named like a module it imports: counter.add
+// is the imported module's, and counter() is this one's.
+import "counter"
+
+fn counter(): int {
+    counter.add(2)
+    return counter.value()
+}

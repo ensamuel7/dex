@@ -526,7 +526,7 @@ Omitted fields in struct literals are initialized to their zero value, similar t
 | `char`    | `'\0'`     |
 | `string`  | `""`       |
 | struct    | all fields zero-initialized recursively |
-| array     | `null`     |
+| array     | `null`, read as empty by `len()` and `foreach` |
 | optional  | `null`     |
 
 ```dex
@@ -1209,6 +1209,17 @@ nums[0] = 99
 ```
 
 The index must be `int`. The assigned value must match the array's element type.
+
+A field of a struct element is set in place:
+
+```dex
+for (let i: int = 0; i < users.len(); i++) {
+    users[i].posts = posts.of(users[i].id)
+}
+```
+
+It is the copy-out, set and write-back `let u = users[i]; u.posts = x; users[i] = u`,
+with the index read once.
 
 ### Slicing
 

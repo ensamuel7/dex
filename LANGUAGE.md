@@ -2316,6 +2316,11 @@ send(value)            // send to the task's implicit handle (1-to-1)
 send(channel, value)   // send to a shared channel (many-to-1)
 ```
 
+A file that declares its own `fn send` means that function by a bare
+`send(...)`, as a declaration shadows a built-in name anywhere: `send(message)`
+in a mail module calls the module's `send`. Such a file sends on a channel
+from a helper in another file.
+
 ### receive
 
 Block until a value is available, then return it.

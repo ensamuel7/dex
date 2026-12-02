@@ -699,9 +699,11 @@ func (p *Parser) parseSwitchStmt() (ast.Stmt, error) {
 }
 
 func (p *Parser) parseExprStmt() (ast.Stmt, error) {
-	// Check for send(value) or send(channel, value)
+	// Check for send(value) or send(channel, value). A file that declares its
+	// own fn send means that function: mail.dx's send(message) was read as a
+	// channel send, and compiled to a channel it did not have.
 	if p.check(token.TokenIdent) && p.current().Value == "send" &&
-		p.pos+1 < len(p.tokens) && p.tokens[p.pos+1].Kind == token.TokenLParen {
+		p.pos+1 < len(p.tokens) && p.tokens[p.pos+1].Kind == token.TokenLParen && !p.declaresFunction("send") {
 		pos := p.nodePos()
 		p.advance() // consume 'send'
 		p.advance() // consume '('
@@ -999,4 +1001,23 @@ func (p *Parser) elementFieldAssign(pos ast.Pos, name string, index ast.Expr) (a
 		&ast.FieldAssignStmt{Pos: pos, Object: &ast.Ident{Pos: pos, Name: elem}, Field: field, Value: value},
 		&ast.IndexAssignStmt{Pos: pos, Array: array, Index: &ast.Ident{Pos: pos, Name: at}, Value: &ast.Ident{Pos: pos, Name: elem}},
 	}}, nil
+}
+
+// declaresFunction says whether this file declares a function of that name at
+// its top level, wherever in the file.
+func (p *Parser) declaresFunction(name string) bool {
+	depth := 0
+	for i, tok := range p.tokens {
+		switch tok.Kind {
+		case token.TokenLBrace:
+			depth++
+		case token.TokenRBrace:
+			depth--
+		case token.TokenFn:
+			if depth == 0 && i+1 < len(p.tokens) && p.tokens[i+1].Kind == token.TokenIdent && p.tokens[i+1].Value == name {
+				return true
+			}
+		}
+	}
+	return false
 }

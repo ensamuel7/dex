@@ -1,0 +1,12 @@
+let sent: string[] = []
+
+fn send(message: string): void {
+    sent.push(message)
+}
+
+fn main(): void {
+    // A file's own fn send is called bare, not taken as a channel send.
+    send("hello")
+    send("again")
+    assert(sent.len() == 2 && sent[1] == "again")
+}

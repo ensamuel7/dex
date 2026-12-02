@@ -135,9 +135,31 @@ func (p *Parser) parsePostfix(base ast.Expr, pos ast.Pos) (ast.Expr, error) {
 	for {
 		if p.check(token.TokenLBracket) {
 			p.advance() // consume '['
-			idx, err := p.parseExpr(0)
-			if err != nil {
-				return nil, err
+			// A slice of a field or a call's result, b.items[1:] or
+			// q.rows()[:n], as an identifier's is.
+			var idx ast.Expr
+			if !p.check(token.TokenColon) {
+				var err error
+				idx, err = p.parseExpr(0)
+				if err != nil {
+					return nil, err
+				}
+			}
+			if p.check(token.TokenColon) {
+				p.advance() // consume ':'
+				var end ast.Expr
+				if !p.check(token.TokenRBracket) {
+					var err error
+					end, err = p.parseExpr(0)
+					if err != nil {
+						return nil, err
+					}
+				}
+				if err := p.expect(token.TokenRBracket); err != nil {
+					return nil, err
+				}
+				base = &ast.SliceExpr{Pos: pos, Array: base, Start: idx, End: end}
+				continue
 			}
 			closing := p.current()
 			if err := p.expect(token.TokenRBracket); err != nil {

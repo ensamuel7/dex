@@ -1234,6 +1234,9 @@ let tail: int[] = nums[3:]     // [40, 50]
 
 The result is always a new array. Start and end are clamped to valid bounds.
 
+Any array can be sliced, not only a variable: a field, `box.items[1:]`, an
+element's field, `boxes[0].items[:]`, or a call's result, `rows()[:10]`.
+
 ### Array methods
 
 | Method               | Description                                  | Returns |

@@ -1,0 +1,42 @@
+struct Inner {
+    tags: string[]
+}
+
+struct Box {
+    items: int[]
+    names: string[]
+    inner: Inner
+}
+
+struct Holder {
+    boxes: Box[]
+
+    fn copyFirst(): int[] {
+        return boxes[0].items[:]
+    }
+}
+
+fn make(): int[] {
+    return [5, 6, 7, 8]
+}
+
+fn main(): void {
+    let b: Box = Box { items: [1, 2, 3], names: ["a", "b", "c"], inner: Inner { tags: ["x", "y"] } }
+    let all: int[] = b.items[:]
+    all.push(4)
+    assert(all.len() == 4)
+    assert(b.items.len() == 3)
+
+    let tail: int[] = b.items[1:]
+    assert(tail.len() == 2 && tail[0] == 2)
+    let head: string[] = b.names[:2]
+    assert(head.len() == 2 && head[1] == "b")
+    let mid: string[] = b.inner.tags[1:2]
+    assert(mid.len() == 1 && mid[0] == "y")
+    assert(make()[1:3].len() == 2)
+    assert(make()[2:][0] == 7)
+
+    let h: Holder = Holder { boxes: [b] }
+    assert(h.copyFirst().len() == 3)
+    assert(h.boxes[0].items[1:].len() == 2)
+}

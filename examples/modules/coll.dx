@@ -1,0 +1,43 @@
+import "str"
+
+const PREFIX: string = "#"
+
+type Step = fn(int): int
+
+struct Tag {
+    label: string
+}
+
+fn label(n: int): string {
+    return PREFIX + str.fromInt(n)
+}
+
+fn first<T>(xs: T[]): T {
+    return xs[0]
+}
+
+fn mapTo<T>(xs: T[], f: fn(T): string): string[] {
+    let out: string[] = []
+    foreach (xs as x) {
+        out.push(f(x))
+    }
+
+    return out
+}
+
+fn tagAll<T>(xs: T[], f: fn(T): int): Tag[] {
+    let out: Tag[] = []
+    foreach (xs as x) {
+        out.push(Tag { label: label(f(x)) })
+    }
+
+    return out
+}
+
+fn firstTwice<T>(xs: T[]): T[] {
+    return [first(xs), first(xs)]
+}
+
+fn stepTwice<T>(xs: T[], s: Step): int {
+    return s(s(xs.len()))
+}

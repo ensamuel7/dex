@@ -1,0 +1,36 @@
+import "modules/coll"
+
+struct Ctx {
+    user: string
+}
+
+type Inc = fn(int): int
+
+fn run<T>(xs: T[], f: Inc): int {
+    return f(xs.len())
+}
+
+fn main(): void {
+    assert(coll.first([3, 4]) == 3)
+    assert(coll.first(["a", "b"]) == "a")
+
+    let cs: Ctx[] = [Ctx { user: "ada" }, Ctx { user: "grace" }]
+    assert(coll.first(cs).user == "ada")
+    let upper: string[] = coll.mapTo(cs, fn(c: Ctx): string {
+        return c.user.toUpper()
+    })
+    assert(upper[1] == "GRACE")
+
+    let tags: coll.Tag[] = coll.tagAll([1, 2], fn(n: int): int {
+        return n * 10
+    })
+    assert(tags[1].label == "#20")
+    assert(coll.firstTwice([7, 8])[1] == 7)
+
+    assert(coll.stepTwice([true], fn(n: int): int {
+        return n * 3
+    }) == 9)
+    assert(run(["a", "b"], fn(n: int): int {
+        return n + 1
+    }) == 3)
+}

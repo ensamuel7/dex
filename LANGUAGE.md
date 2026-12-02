@@ -1883,17 +1883,35 @@ work the same way, and it can be returned, nested, and held in an array.
 A generic struct must be declared **above** the code that instantiates it, the
 same rule every type in DexLang follows.
 
+### Generic functions in modules
+
+A module may declare a generic function, and any file calls it like the
+module's other functions:
+
+```dex
+// coll.dx
+fn first<T>(xs: T[]): T {
+    return xs[0]
+}
+
+// main.dx
+import "coll"
+let u: User = coll.first(users)
+```
+
+Each instantiation is read as the module that declared it: its calls to the
+module's own functions, constants, aliases and imports mean the module's, even
+when the type argument is a type the module has never heard of.
+
 ### What is not supported yet
 
-- **A user module cannot declare a generic.** The template lives in the parser
-  that read it, and instantiating one needs that parser; a generic struct is
-  harder still, because its instantiation happens while a file is parsed and a
-  module is read after the main program already was. Declaring one is a clear
-  error rather than a silent omission:
+- **A user module cannot declare a generic struct.** A struct instantiates while
+  a file is parsed, and a module is read after the main program already was.
+  Declaring one is a clear error:
 
   ```
-  helper.dx: 'gid' is generic, and a user module cannot declare a generic yet —
-  move it into the main program
+  helper.dx: 'Box' is a generic struct, and a user module cannot declare one yet
+  — move it into the main program
   ```
 
 - **No type parameter bounds.** `fn show<T: Stringer>(x: T)` does not parse. A

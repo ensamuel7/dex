@@ -510,7 +510,7 @@ func frontend(filename string) (*ast.Program, error) {
 	// only the checker has, while re-parsing the template with them bound is
 	// something only the parser can do.
 	ch := checker.New()
-	ch.SetGenerics(program.GenericFuncs, resolve.Instantiator{Parser: p, Aliases: program.ModuleAliases})
+	ch.SetGenerics(program.GenericFuncs, resolve.Instantiator{Parser: p, Aliases: program.ModuleAliases, Generics: program.ModuleGenerics})
 	checkErrs := ch.Check(program)
 	printWarnings(ch.Warnings())
 	if len(checkErrs) > 0 {

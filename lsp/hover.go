@@ -145,7 +145,7 @@ func (s *Server) hoverIdent(uri string, text string, tokens []token.Token, tok *
 	resolve.FlattenStructMethods(program)
 	_ = resolve.ResolveUserModules(program, sourceDir)
 	ch := checker.New()
-	ch.SetGenerics(program.GenericFuncs, resolve.Instantiator{Parser: p, Aliases: program.ModuleAliases})
+	ch.SetGenerics(program.GenericFuncs, resolve.Instantiator{Parser: p, Aliases: program.ModuleAliases, Generics: program.ModuleGenerics})
 	ch.Check(program)
 
 	name := tok.Value

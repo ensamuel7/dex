@@ -25,6 +25,7 @@ var moduleAliases = map[string]aliasSource{}
 type aliasSource struct {
 	module string
 	tokens []token.Token
+	start  int
 }
 
 // RegisterModuleAlias records that module declares the alias name, its type
@@ -50,7 +51,7 @@ func IsAliasDecl(tokens []token.Token, i int) bool {
 // scanAliases finds this file's own aliases before anything is parsed, so a use
 // above the declaration resolves.
 func (p *Parser) scanAliases() {
-	p.localAliases = map[string]int{}
+	p.localAliases = map[string]aliasSource{}
 	depth := 0
 	for i, t := range p.tokens {
 		switch t.Kind {
@@ -60,7 +61,7 @@ func (p *Parser) scanAliases() {
 			depth--
 		}
 		if depth == 0 && IsAliasDecl(p.tokens, i) {
-			p.localAliases[p.tokens[i+1].Value] = i + 3
+			p.localAliases[p.tokens[i+1].Value] = aliasSource{tokens: p.tokens, start: i + 3}
 		}
 	}
 }
@@ -122,11 +123,11 @@ func (p *Parser) localAlias(name string) (ast.Type, bool, error) {
 			return p.moduleAlias(p.module, name)
 		}
 	}
-	start, ok := p.localAliases[name]
+	src, ok := p.localAliases[name]
 	if !ok {
 		return 0, false, nil
 	}
-	t, err := p.aliasType(name, "", p.tokens, start)
+	t, err := p.aliasType(name, "", src.tokens, src.start)
 	return t, true, err
 }
 

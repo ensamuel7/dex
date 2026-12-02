@@ -1,0 +1,24 @@
+import "fmt"
+
+struct P {
+    name: string
+}
+
+fn names(): string[] {
+    return ["a" + "b", "c"]
+}
+
+fn person(): P {
+    return P { name: "x" + "y" }
+}
+
+fn people(): P[] {
+    return [person(), person()]
+}
+
+// A value made only to be printed is released after the print.
+fn main(): void {
+    fmt.println(names())
+    fmt.println(person())
+    fmt.println(people())
+}

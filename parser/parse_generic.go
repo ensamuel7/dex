@@ -282,6 +282,7 @@ func (p *Parser) childParser(decl *ast.GenericDecl, sub genericSubst) *Parser {
 	child.genericStructs = p.genericStructs
 	child.genericFuncs = p.genericFuncs
 	child.instantiatedStructs = p.instantiatedStructs
+	child.localAliases = p.localAliases
 	child.module = decl.Module
 	child.subst = sub
 	return child
@@ -377,6 +378,32 @@ func (p *Parser) InstantiateFunc(name string, args []ast.Type) (*ast.Function, [
 	}
 	// A generic function may name a generic struct, which instantiates while
 	// its body is parsed; those definitions have to reach the program too.
+	var newStructs []ast.StructDef
+	if len(*p.instantiatedStructs) > before {
+		newStructs = append(newStructs, (*p.instantiatedStructs)[before:]...)
+	}
+	return fn, newStructs, nil
+}
+
+// InstantiateDecl instantiates a template this parser did not capture — a user
+// module's — under the flat name given, resolving its types through that
+// module's import names.
+func (p *Parser) InstantiateDecl(decl *ast.GenericDecl, args []ast.Type, flat string, moduleAliases map[string]string) (*ast.Function, []ast.StructDef, error) {
+	if len(args) != len(decl.TypeParams) {
+		return nil, nil, fmt.Errorf("%s takes %d type argument(s), got %d", decl.Name, len(decl.TypeParams), len(args))
+	}
+
+	before := len(*p.instantiatedStructs)
+	child := p.childParser(decl, substFor(decl, args, flat))
+	child.moduleAliases = moduleAliases
+	fn, err := child.parseFunction()
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(child.errors) > 0 {
+		return nil, nil, child.errors[0]
+	}
+
 	var newStructs []ast.StructDef
 	if len(*p.instantiatedStructs) > before {
 		newStructs = append(newStructs, (*p.instantiatedStructs)[before:]...)

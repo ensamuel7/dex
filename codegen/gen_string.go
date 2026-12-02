@@ -508,7 +508,8 @@ func (g *Generator) genPrintArray(out *strings.Builder, expr ast.Expr, arrType a
 	} else {
 		out.WriteString(fmt.Sprintf("%s %s = ", g.cType(arrType), arrVar))
 	}
-	g.genExpr(out, expr)
+	// Borrowed, so an array a call made only to be printed is released after.
+	g.genBorrowed(out, expr)
 	out.WriteString("; ")
 
 	out.WriteString("printf(\"[\"); ")
@@ -633,7 +634,7 @@ func (g *Generator) genPrintStruct(out *strings.Builder, expr ast.Expr, structTy
 		out.WriteString("); ")
 	} else {
 		out.WriteString(fmt.Sprintf("%s %s = ", cType, structVar))
-		g.genExpr(out, expr)
+		g.genBorrowed(out, expr)
 		out.WriteString("; ")
 	}
 

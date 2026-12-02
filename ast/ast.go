@@ -409,6 +409,10 @@ type Program struct {
 	// kinds; re-parsing reuses the type resolution the parser already does.
 	GenericFuncs   []GenericDecl
 	GenericStructs []GenericDecl
+	// ModuleGenerics holds what instantiating a user module's generic function
+	// needs beyond its template, keyed by the flat name it is merged under in
+	// GenericFuncs (`route_guard`).
+	ModuleGenerics map[string]*ModuleGeneric
 	// Externals are the C modules this compilation declares. They are carried on
 	// the program rather than registered in the stdlib registry, which is a
 	// package global populated at init and never reset: the language server is
@@ -463,6 +467,21 @@ type ExternalFunc struct {
 
 // GenericDecl is a generic declaration held as tokens, with the names of its
 // type parameters and the identifier it declares.
+// ModuleGeneric is a user module's generic function as that module saw it: the
+// template under its own name, and the names its file used, so an
+// instantiation reads the module's imports and reaches its functions exactly as
+// the module's ordinary functions do.
+type ModuleGeneric struct {
+	Module string
+	Decl   GenericDecl
+	// Aliases is the file's import names, as the parser resolves types by.
+	Aliases map[string]string
+	// Renames is what the module's calls are renamed by (imports and external
+	// blocks), and OwnNames its top-level names, which are prefixed.
+	Renames  map[string]string
+	OwnNames map[string]bool
+}
+
 type GenericDecl struct {
 	Pos        Pos
 	Name       string

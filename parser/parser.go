@@ -39,9 +39,10 @@ type Parser struct {
 	// force while one is being re-parsed for an instantiation. Both are shared
 	// with a child parser so a template can instantiate another one.
 	genericStructs map[string]*ast.GenericDecl
-	// localAliases maps an alias this file declares to where its type starts;
-	// aliasCache and aliasBusy are alias.go's. See there.
-	localAliases map[string]int
+	// localAliases maps an alias this file declares to the tokens its type
+	// starts at, which a template's child parser shares; aliasCache and
+	// aliasBusy are alias.go's. See there.
+	localAliases map[string]aliasSource
 	aliasCache   map[string]ast.Type
 	aliasBusy    map[string]bool
 	genericFuncs   map[string]*ast.GenericDecl

@@ -928,6 +928,12 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 			if c.userModules[e.Module] {
 				prefixedName := e.Module + "_" + e.Name
 				sig, ok := c.funcs[prefixedName]
+				if !ok && c.isGenericFunc(prefixedName) {
+					// From here it is the module's template called by its flat
+					// name, which the bare-call path instantiates.
+					e.Module, e.Name = "", prefixedName
+					return c.checkGenericCall(e)
+				}
 				if !ok {
 					return 0, c.errAt(e.Pos, "undefined function '%s' in module '%s'", e.Name, e.Module)
 				}

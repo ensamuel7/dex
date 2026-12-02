@@ -793,10 +793,23 @@ Four things hold it together:
   can read the element back out; the instantiation re-parses with `T` bound and
   produces a real array type.
 
+A user module's generic function is merged into `program.GenericFuncs` under
+its flat name (`route_guard`), and `program.ModuleGenerics` keeps the template
+under its own name with the file's import names, its renames and its own
+top-level names (`mergeModuleGenerics`). `Instantiator.instantiateModuleFunc`
+re-parses it through `Parser.InstantiateDecl` with the module's import names,
+then renames and prefixes the body exactly as `resolveModuleFile` does the
+module's other functions — without that, a template's call to its module's
+`helper` named a function that does not exist. The checker reaches a template
+from `route.guard(...)` by falling back from the prefixed name, and from inside
+the module because a template's name counts among the module's own and is
+prefixed like them. A child parser shares the file's alias table, which holds
+each alias's tokens, so a template naming an alias resolves it.
+
 Deliberately not supported, each with its own reason rather than a shared
-"unimplemented": a user module cannot declare a generic (the template lives in
-the parser that read it, and a module is read after the main program was
-parsed — `resolveModuleFile` rejects it by name); there are no type parameter
+"unimplemented": a user module cannot declare a generic struct (it instantiates
+while a file is parsed, and a module is read after the main program was parsed
+— `resolveModuleFile` rejects it by name); there are no type parameter
 bounds; and a generic struct cannot appear in a generic function's signature,
 which would need structural unification through an instantiation.
 

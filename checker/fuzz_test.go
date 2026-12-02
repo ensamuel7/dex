@@ -92,7 +92,7 @@ func frontend(src, dir string) {
 		return
 	}
 	ch := New()
-	ch.SetGenerics(program.GenericFuncs, resolve.Instantiator{Parser: p, Aliases: program.ModuleAliases})
+	ch.SetGenerics(program.GenericFuncs, resolve.Instantiator{Parser: p, Aliases: program.ModuleAliases, Generics: program.ModuleGenerics})
 	if len(ch.Check(program)) > 0 {
 		return
 	}

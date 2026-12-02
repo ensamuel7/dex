@@ -666,14 +666,8 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	// module is read after the main program already was. Said plainly rather
 	// than merged into nothing, which reported the call as an undefined
 	// function and named no reason.
-	if len(modProgram.GenericFuncs) > 0 || len(modProgram.GenericStructs) > 0 {
-		name := ""
-		if len(modProgram.GenericFuncs) > 0 {
-			name = modProgram.GenericFuncs[0].Name
-		} else {
-			name = modProgram.GenericStructs[0].Name
-		}
-		return fmt.Errorf("%s: '%s' is generic, and a user module cannot declare a generic yet — move it into the main program", filePath, name)
+	if len(modProgram.GenericStructs) > 0 {
+		return fmt.Errorf("%s: '%s' is a generic struct, and a user module cannot declare one yet — move it into the main program", filePath, modProgram.GenericStructs[0].Name)
 	}
 
 	FlattenStructMethods(modProgram)
@@ -709,6 +703,12 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	for _, gl := range modProgram.GlobalLets {
 		ownNames[gl.Name] = true
 	}
+	// A generic function is one of the module's names too, so a call to it from
+	// inside the module is prefixed like any other and finds the template.
+	for _, gd := range modProgram.GenericFuncs {
+		ownNames[gd.Name] = true
+	}
+	mergeModuleGenerics(program, modProgram, moduleName, aliases, names, ownNames)
 
 	for i := range modProgram.Functions {
 		fn := &modProgram.Functions[i]
@@ -1403,10 +1403,14 @@ func containsInterface(list []ast.InterfaceDef, name string) bool {
 
 type Instantiator struct {
 	*parser.Parser
-	Aliases map[string]string
+	Aliases  map[string]string
+	Generics map[string]*ast.ModuleGeneric
 }
 
 func (in Instantiator) InstantiateFunc(name string, args []ast.Type) (*ast.Function, []ast.StructDef, error) {
+	if mg, ok := in.Generics[name]; ok {
+		return in.instantiateModuleFunc(name, mg, args)
+	}
 	fn, structs, err := in.Parser.InstantiateFunc(name, args)
 	if err == nil && fn != nil {
 		renameModuleRefs(fn, in.Aliases)
@@ -1594,4 +1598,38 @@ func ProjectFiles(filename string, imports []ImportRef) []string {
 	}
 	sort.Strings(files[1:])
 	return files
+}
+
+// mergeModuleGenerics adds a module's generic functions to the program's
+// templates under their flat names, keeping what an instantiation needs to read
+// the template as the module would have.
+func mergeModuleGenerics(program, modProgram *ast.Program, moduleName string, aliases, renames map[string]string, ownNames map[string]bool) {
+	for _, gd := range modProgram.GenericFuncs {
+		flat := moduleName + "_" + gd.Name
+		if program.ModuleGenerics == nil {
+			program.ModuleGenerics = map[string]*ast.ModuleGeneric{}
+		}
+		program.ModuleGenerics[flat] = &ast.ModuleGeneric{Module: moduleName, Decl: gd, Aliases: aliases, Renames: renames, OwnNames: ownNames}
+		merged := gd
+		merged.Name = flat
+		program.GenericFuncs = append(program.GenericFuncs, merged)
+	}
+}
+
+// instantiateModuleFunc re-parses a module's template as that module, then
+// renames and prefixes the body the way resolveModuleFile does the module's
+// ordinary functions: its imports by the module's names, its own functions and
+// globals to their flat names.
+func (in Instantiator) instantiateModuleFunc(name string, mg *ast.ModuleGeneric, args []ast.Type) (*ast.Function, []ast.StructDef, error) {
+	fn, structs, err := in.Parser.InstantiateDecl(&mg.Decl, args, parser.MangleGenericName(name, args), mg.Aliases)
+	if err != nil || fn == nil {
+		return fn, structs, err
+	}
+
+	renameModuleRefs(fn, mg.Renames)
+	visible := withoutShadowed(mg.OwnNames, fn)
+	for _, stmt := range fn.Body {
+		prefixCallsInStmt(stmt, mg.Module, visible)
+	}
+	return fn, structs, nil
 }

@@ -725,7 +725,7 @@ func (s *Server) diagnose(uri string, text string) {
 	// as in the compiler driver: without this a call to a generic function has
 	// no signature registered and the editor reports it as undefined.
 	ch := checker.New()
-	ch.SetGenerics(program.GenericFuncs, resolve.Instantiator{Parser: p, Aliases: program.ModuleAliases})
+	ch.SetGenerics(program.GenericFuncs, resolve.Instantiator{Parser: p, Aliases: program.ModuleAliases, Generics: program.ModuleGenerics})
 	checkErrs := ch.Check(program)
 
 	// Warnings are advisory — deprecated calls still compile — so they are

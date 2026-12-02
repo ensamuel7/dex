@@ -139,8 +139,16 @@ func (p *Parser) parsePostfix(base ast.Expr, pos ast.Pos) (ast.Expr, error) {
 			if err != nil {
 				return nil, err
 			}
+			closing := p.current()
 			if err := p.expect(token.TokenRBracket); err != nil {
 				return nil, err
+			}
+			// handlers[i](x) on one line would otherwise end the statement at
+			// the ] and read (x) as a statement of its own, so the call was
+			// silently dropped. Calling an element directly is not supported
+			// yet; say so rather than compile it to nothing.
+			if p.check(token.TokenLParen) && p.current().Line == closing.Line {
+				return nil, p.errorf("An array element cannot be called directly yet: read it into a local first, as let f = handlers[i] then f(x)")
 			}
 			base = &ast.IndexExpr{Pos: pos, Array: base, Index: idx}
 			continue
@@ -553,8 +561,12 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 				}
 				return &ast.SliceExpr{Pos: pos, Array: &ast.Ident{Pos: pos, Name: name}, Start: first, End: end}, nil
 			}
+			closing := p.current()
 			if err := p.expect(token.TokenRBracket); err != nil {
 				return nil, err
+			}
+			if p.check(token.TokenLParen) && p.current().Line == closing.Line {
+				return nil, p.errorf("An array element cannot be called directly yet: read it into a local first, as let f = %s[i] then f(x)", name)
 			}
 			return p.parsePostfix(&ast.IndexExpr{Pos: pos, Array: &ast.Ident{Pos: pos, Name: name}, Index: first}, pos)
 		}

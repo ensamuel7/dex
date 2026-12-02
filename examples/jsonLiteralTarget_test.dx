@@ -1,0 +1,18 @@
+import "json"
+
+fn take(v: json.Value): string {
+    return json.encode(v)
+}
+
+fn rows(): json.Value {
+    return [{ id: 9 }]
+}
+
+fn main(): void {
+    let a: json.Value = [{ id: 1 }, { id: 2 }]
+    assert(json.encode(a) == "[{\"id\":1},{\"id\":2}]")
+    assert(take({ items: [{ id: 1 }], total: 1 }) == "{\"items\":[{\"id\":1}],\"total\":1}")
+    assert(take([{ id: 1 }, "two", 3]) == "[{\"id\":1},\"two\",3]")
+    assert(take([1, 2]) == "[1,2]")
+    assert(json.encode(rows()) == "[{\"id\":9}]")
+}

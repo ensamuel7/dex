@@ -205,16 +205,18 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 	case *ast.ObjectLitExpr:
 		// An object literal is always a json.Value: it is the only object literal
 		// the language has, so it needs no annotation even when nested.
+		// Marked before checking: `{ items: [{ id: 1 }] }` checked its array as a
+		// typed one first, found no array type of json.Value, and said void.
 		for i, v := range e.Values {
+			if err := c.markJsonValue(v); err != nil {
+				return 0, err
+			}
 			vt, err := c.checkExpr(v)
 			if err != nil {
 				return 0, err
 			}
 			if !isJsonEncodable(vt) {
 				return 0, c.errAt(e.Pos, "value for key '%s' is %s, which has no JSON representation", e.Keys[i], typeName(vt))
-			}
-			if err := c.markJsonValue(v); err != nil {
-				return 0, err
 			}
 		}
 		return ast.TypeJsonValue, nil
@@ -223,15 +225,15 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 		if e.AsJsonValue {
 			// Built as a JSON array, so the elements are free to differ in type.
 			for _, elem := range e.Elems {
+				if err := c.markJsonValue(elem); err != nil {
+					return 0, err
+				}
 				et, err := c.checkExpr(elem)
 				if err != nil {
 					return 0, err
 				}
 				if !isJsonEncodable(et) {
 					return 0, c.errAt(e.Pos, "array element is %s, which has no JSON representation", typeName(et))
-				}
-				if err := c.markJsonValue(elem); err != nil {
-					return 0, err
 				}
 			}
 			return ast.TypeJsonValue, nil

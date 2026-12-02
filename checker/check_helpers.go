@@ -731,6 +731,11 @@ func (c *Checker) applyTargetType(expr ast.Expr, target ast.Type) error {
 // exactly as it would be. A target that cannot hold the literal leaves it untyped,
 // and checking it reports that it cannot be inferred.
 func (c *Checker) typeEmptyLiteral(expr ast.Expr, target ast.Type) error {
+	// Any literal, not only an empty one, becomes JSON where a json.Value is
+	// wanted: `ok([{ id: 1 }])` is an array of objects, not an array of json.Value.
+	if target == ast.TypeJsonValue {
+		return c.markJsonValue(expr)
+	}
 	switch lit := expr.(type) {
 	case *ast.MapLitExpr:
 		return c.applyTargetType(lit, target)

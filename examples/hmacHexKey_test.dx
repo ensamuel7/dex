@@ -1,0 +1,14 @@
+import "crypto"
+
+fn main(): void {
+    // AWS's published example of deriving a SigV4 signing key: secret
+    // wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY, 20120215, us-east-1, iam.
+    let kDate: string = crypto.hmacSha256Hex("AWS4wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY", "20120215")
+    let kRegion: string = crypto.hmacSha256HexKey(kDate, "us-east-1")
+    let kService: string = crypto.hmacSha256HexKey(kRegion, "iam")
+    let kSigning: string = crypto.hmacSha256HexKey(kService, "aws4_request")
+    assert(kDate == "969fbb94feb542b71ede6f87fe4d5fa29c789342b0f407474670f0c2489e0a0d")
+    assert(kSigning == "f4780e2d9f65fa895f9c67b32ce1baf0b0d8a43505a000a1a9e090d414db404d")
+    assert(crypto.hmacSha256HexKey("zz", "x") == "")
+    assert(crypto.hmacSha256HexKey("abc", "x") == "")
+}

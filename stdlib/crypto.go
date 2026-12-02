@@ -202,6 +202,15 @@ func init() {
 				RawReturn:  true,
 				Doc:        "HMAC-SHA-256, as lowercase hex. Needs OpenSSL.",
 			},
+			"hmacSha256HexKey": {
+				Params:     []ast.Type{ast.TypeString, ast.TypeString},
+				ParamNames: []string{"keyHex", "message"},
+				ReturnType: ast.TypeString,
+				CName:      "dex_crypto_hmac_sha256_hex_key",
+				RawParams:  []int{0, 1},
+				RawReturn:  true,
+				Doc:        "HMAC-SHA-256 under a key given as hex, as lowercase hex: a key that is itself a digest, so MACs chain, as AWS Signature Version 4 derives its signing key through four. \"\" for a key that is not hex. Needs OpenSSL.",
+			},
 			"hmacSha256B64Url": {
 				Params:     []ast.Type{ast.TypeString, ast.TypeString},
 				ParamNames: []string{"key", "message"},

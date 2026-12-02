@@ -161,6 +161,13 @@ DexString* dex_crypto_random_base32(int n) {
 #include <openssl/hmac.h>
 #include <openssl/evp.h>
 
+static int dex_hex_value(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
 static DexString* dex_hex_string(const unsigned char* raw, size_t n) {
     static const char* hex = "0123456789abcdef";
     DexString* out = (DexString*)dex_obj_alloc(sizeof(DexString) + n * 2 + 1, dex_string_destroy);
@@ -214,6 +221,31 @@ DexString* dex_crypto_hmac_sha256_hex(DexString* key, DexString* msg) {
     const unsigned char* mdata = msg ? (const unsigned char*)msg->data : (const unsigned char*)"";
     size_t mlen = msg ? msg->len : 0;
     HMAC(EVP_sha256(), kdata, klen, mdata, mlen, digest, &dlen);
+    return dex_hex_string(digest, dlen);
+}
+
+/* HMAC-SHA-256 keyed by bytes given as hex, so one MAC can key the next:
+   SigV4's kDate, kRegion, kService and kSigning. */
+DexString* dex_crypto_hmac_sha256_hex_key(DexString* keyHex, DexString* msg) {
+    size_t n = keyHex ? keyHex->len : 0;
+    if (n % 2 != 0) return dex_string_new("", 0);
+    unsigned char* key = (unsigned char*)malloc(n / 2 + 1);
+    if (!key) return dex_string_new("", 0);
+    for (size_t i = 0; i < n / 2; i++) {
+        int hi = dex_hex_value(keyHex->data[2 * i]);
+        int lo = dex_hex_value(keyHex->data[2 * i + 1]);
+        if (hi < 0 || lo < 0) {
+            free(key);
+            return dex_string_new("", 0);
+        }
+        key[i] = (unsigned char)(hi * 16 + lo);
+    }
+    unsigned char digest[EVP_MAX_MD_SIZE];
+    unsigned int dlen = 0;
+    const unsigned char* mdata = msg ? (const unsigned char*)msg->data : (const unsigned char*)"";
+    size_t mlen = msg ? msg->len : 0;
+    HMAC(EVP_sha256(), key, (int)(n / 2), mdata, mlen, digest, &dlen);
+    free(key);
     return dex_hex_string(digest, dlen);
 }
 
@@ -451,6 +483,12 @@ DexString* dex_crypto_sha256_hex(DexString* in) {
 DexString* dex_crypto_hmac_sha256_hex(DexString* key, DexString* msg) {
     (void)key; (void)msg;
     fprintf(stderr, "[crypto] hmacSha256Hex needs OpenSSL; this build has none\n");
+    return dex_string_new("", 0);
+}
+
+DexString* dex_crypto_hmac_sha256_hex_key(DexString* keyHex, DexString* msg) {
+    (void)keyHex; (void)msg;
+    fprintf(stderr, "[crypto] hmacSha256HexKey needs OpenSSL; this build has none\n");
     return dex_string_new("", 0);
 }
 

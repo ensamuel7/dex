@@ -4257,6 +4257,7 @@ let id: string = crypto.uuid()
 | `base64UrlDecode` | `base64UrlDecode(encoded: string): string` | Decode base64url — the `-`/`_` alphabet, padding optional. Binary-safe |
 | `sha256Hex` | `sha256Hex(data: string): string` | SHA-256, lowercase hex |
 | `hmacSha256Hex` | `hmacSha256Hex(key: string, message: string): string` | HMAC-SHA-256, lowercase hex |
+| `hmacSha256HexKey` | `hmacSha256HexKey(keyHex: string, message: string): string` | HMAC-SHA-256 under a key given as hex, so MACs chain (AWS SigV4's signing key) |
 | `hmacSha256B64Url` | `hmacSha256B64Url(key: string, message: string): string` | HMAC-SHA-256, unpadded base64url — the encoding a JWS signature is written in |
 | `hmacSha1Hex` | `hmacSha1Hex(key: string, message: string): string` | HMAC-SHA-1, lowercase hex — only where a protocol requires it, such as TOTP |
 | `base32Encode` | `base32Encode(data: string): string` | RFC 4648 base32, upper case, unpadded. Binary-safe |

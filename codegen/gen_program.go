@@ -72,6 +72,12 @@ func (g *Generator) Generate(program *ast.Program) string {
 			// even for a program that never writes an array itself.
 			g.usesArray = true
 		}
+		if imp.Path == "crypto" {
+			// bcryptVerifyAll takes and returns arrays, and the crypto runtime is
+			// emitted whole, so it needs the array runtime as db's does: a
+			// program comparing two HMACs and nothing else did not compile.
+			g.usesArray = true
+		}
 	}
 
 	// String methods need both string and array runtimes (split returns DexArrayString)

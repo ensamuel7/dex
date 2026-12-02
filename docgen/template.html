@@ -2993,7 +2993,7 @@ fn main(): void {
 
 <h3>Hashes and MACs</h3>
 <p>Compare a signature or token with <code>secureEquals</code>, never <code>==</code>: <code>==</code> stops at the first differing byte, which leaks how much of a guess was right.</p>
-{{template "funcref" (funcs "crypto" "sha256Hex" "hmacSha256Hex" "hmacSha256B64Url" "hmacSha512Hex" "hmacSha1Hex" "secureEquals")}}
+{{template "funcref" (funcs "crypto" "sha256Hex" "hmacSha256Hex" "hmacSha256HexKey" "hmacSha256B64Url" "hmacSha512Hex" "hmacSha1Hex" "secureEquals")}}
 
 <h3>RS256 signatures</h3>
 {{template "funcref" (funcs "crypto" "verifyRs256" "signRs256")}}

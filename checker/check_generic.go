@@ -55,7 +55,7 @@ func (c *Checker) checkGenericCall(e *ast.CallExpr) (ast.Type, error) {
 	decl := c.genericFuncs[e.Name]
 	if len(e.Args) != len(decl.Params) {
 		return 0, c.errAt(e.Pos, "%s() takes exactly %d argument(s), got %d",
-			decl.Name, len(decl.Params), len(e.Args))
+			displayGeneric(decl), len(decl.Params), len(e.Args))
 	}
 
 	argTypes := make([]ast.Type, len(e.Args))
@@ -83,7 +83,7 @@ func (c *Checker) checkGenericCall(e *ast.CallExpr) (ast.Type, error) {
 			// message and a puzzle.
 			return 0, c.errAt(e.Pos,
 				"cannot infer type parameter %s of %s() from the arguments; it appears in no parameter's type",
-				tp, decl.Name)
+				tp, displayGeneric(decl))
 		}
 		args[i] = bound
 	}
@@ -119,14 +119,14 @@ func (c *Checker) unifyTypeParam(e *ast.CallExpr, decl *ast.GenericDecl, paramTy
 			if bound != argType && !canAssign(bound, argType, e.Args[idx]) {
 				return c.errAt(e.Pos,
 					"%s() binds %s to %s from an earlier argument, but argument %d is %s",
-					decl.Name, name, typeName(bound), idx+1, typeName(argType))
+					displayGeneric(decl), name, typeName(bound), idx+1, typeName(argType))
 			}
 			return nil
 		}
 		if argType == ast.TypeVoid || argType == ast.TypeNull {
 			return c.errAt(e.Pos,
 				"cannot infer type parameter %s of %s() from argument %d, which is %s",
-				name, decl.Name, idx+1, typeName(argType))
+				name, displayGeneric(decl), idx+1, typeName(argType))
 		}
 		binding[name] = argType
 		return nil
@@ -136,6 +136,20 @@ func (c *Checker) unifyTypeParam(e *ast.CallExpr, decl *ast.GenericDecl, paramTy
 
 	case ast.IsOptionalType(paramType) && ast.IsOptionalType(argType):
 		return c.unifyTypeParam(e, decl, ast.OptionalInnerType(paramType), ast.OptionalInnerType(argType), idx, binding)
+
+	// `guard: fn(Request): C?` given a function: C is whatever that function
+	// takes or returns in the same place.
+	case ast.IsFuncType(paramType) && ast.IsFuncType(argType):
+		pp, ap := ast.FuncTypeParams(paramType), ast.FuncTypeParams(argType)
+		if len(pp) != len(ap) {
+			return nil
+		}
+		for i := range pp {
+			if err := c.unifyTypeParam(e, decl, pp[i], ap[i], idx, binding); err != nil {
+				return err
+			}
+		}
+		return c.unifyTypeParam(e, decl, ast.FuncTypeReturn(paramType), ast.FuncTypeReturn(argType), idx, binding)
 
 	default:
 		// A concrete parameter type: nothing to infer, and the argument check
@@ -158,7 +172,7 @@ func (c *Checker) instantiateFunc(pos ast.Pos, decl *ast.GenericDecl, args []ast
 
 	fn, newStructs, err := c.instantiator.InstantiateFunc(decl.Name, args)
 	if err != nil {
-		return "", c.errAt(pos, "instantiating %s<%s>: %v", decl.Name, typeArgList(args), err)
+		return "", c.errAt(pos, "instantiating %s<%s>: %v", displayGeneric(decl), typeArgList(args), err)
 	}
 	// Marked before the body is checked: a recursive generic calls itself with
 	// the same type arguments, and without this that recursion never bottoms
@@ -292,4 +306,13 @@ func (c *Checker) registerStructDef(sd ast.StructDef) {
 		}
 	}
 	c.structMethods[sd.Name] = methods
+}
+
+// displayGeneric is a template's name as its caller wrote it: a module's is
+// merged as route_guarded and written route.guarded.
+func displayGeneric(decl *ast.GenericDecl) string {
+	if decl.Module != "" {
+		return decl.Module + "." + strings.TrimPrefix(decl.Name, decl.Module+"_")
+	}
+	return decl.Name
 }

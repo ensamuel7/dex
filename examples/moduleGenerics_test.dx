@@ -1,7 +1,20 @@
 import "modules/coll"
+import "modules/guard"
 
 struct Ctx {
     user: string
+}
+
+fn session(who: string): Ctx? {
+    if (who == "") {
+        return null
+    }
+
+    return Ctx { user: who }
+}
+
+fn greet(who: string, ctx: Ctx): string {
+    return "hi " + ctx.user
 }
 
 type Inc = fn(int): int
@@ -33,4 +46,12 @@ fn main(): void {
     assert(run(["a", "b"], fn(n: int): int {
         return n + 1
     }) == 3)
+
+    // C is inferred from inside the function types.
+    let h: fn(string): string = guard.guarded(session, greet)
+    assert(h("ada") == "hi ada")
+    assert(h("") == "refused")
+
+    // The template names http.HttpResponse; this file never imports http.
+    assert(guard.statusOf([1, 2]) == 202)
 }

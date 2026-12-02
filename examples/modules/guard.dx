@@ -1,0 +1,17 @@
+import "http"
+
+fn guarded<C>(check: fn(string): C?, handler: fn(string, C): string): fn(string): string {
+    return fn(who: string): string {
+        let ctx: C? = check(who)
+        if (ctx == null) {
+            return "refused"
+        }
+
+        return handler(who, ctx)
+    }
+}
+
+fn statusOf<T>(xs: T[]): int {
+    let r: http.HttpResponse = http.response(200 + xs.len(), "", "text/plain")
+    return r.statusCode
+}

@@ -708,7 +708,7 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	for _, gd := range modProgram.GenericFuncs {
 		ownNames[gd.Name] = true
 	}
-	mergeModuleGenerics(program, modProgram, moduleName, aliases, names, ownNames)
+	mergeModuleGenerics(program, modProgram, &ast.ModuleGeneric{Module: moduleName, Aliases: aliases, Renames: names, OwnNames: ownNames, StdTypes: typeNames})
 
 	for i := range modProgram.Functions {
 		fn := &modProgram.Functions[i]
@@ -1603,13 +1603,15 @@ func ProjectFiles(filename string, imports []ImportRef) []string {
 // mergeModuleGenerics adds a module's generic functions to the program's
 // templates under their flat names, keeping what an instantiation needs to read
 // the template as the module would have.
-func mergeModuleGenerics(program, modProgram *ast.Program, moduleName string, aliases, renames map[string]string, ownNames map[string]bool) {
+func mergeModuleGenerics(program, modProgram *ast.Program, file *ast.ModuleGeneric) {
 	for _, gd := range modProgram.GenericFuncs {
-		flat := moduleName + "_" + gd.Name
+		flat := file.Module + "_" + gd.Name
 		if program.ModuleGenerics == nil {
 			program.ModuleGenerics = map[string]*ast.ModuleGeneric{}
 		}
-		program.ModuleGenerics[flat] = &ast.ModuleGeneric{Module: moduleName, Decl: gd, Aliases: aliases, Renames: renames, OwnNames: ownNames}
+		mg := *file
+		mg.Decl = gd
+		program.ModuleGenerics[flat] = &mg
 		merged := gd
 		merged.Name = flat
 		program.GenericFuncs = append(program.GenericFuncs, merged)
@@ -1621,7 +1623,7 @@ func mergeModuleGenerics(program, modProgram *ast.Program, moduleName string, al
 // ordinary functions: its imports by the module's names, its own functions and
 // globals to their flat names.
 func (in Instantiator) instantiateModuleFunc(name string, mg *ast.ModuleGeneric, args []ast.Type) (*ast.Function, []ast.StructDef, error) {
-	fn, structs, err := in.Parser.InstantiateDecl(&mg.Decl, args, parser.MangleGenericName(name, args), mg.Aliases)
+	fn, structs, err := in.Parser.InstantiateDecl(&mg.Decl, args, parser.MangleGenericName(name, args), mg.Aliases, mg.StdTypes)
 	if err != nil || fn == nil {
 		return fn, structs, err
 	}

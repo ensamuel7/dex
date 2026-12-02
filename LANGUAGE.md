@@ -2744,11 +2744,11 @@ import is noise, so a require may name the module, and an import starting with
 that name reads from it:
 
 ```
-require github.com/ensamuel7/laravel-dex v0.1.0 as laravel
+require github.com/ensamuel7/savy v0.1.0 as savy
 ```
 
 ```dex
-import "laravel/route"      // github.com/ensamuel7/laravel-dex/route
+import "savy/route"      // github.com/ensamuel7/savy/route
 ```
 
 The name is the program's choice, made in its own `dex.mod`, so two libraries

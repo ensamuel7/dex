@@ -266,33 +266,33 @@ func TestRootImportsAreTheImportingModules(t *testing.T) {
 func TestRequireNamesAModule(t *testing.T) {
 	root := t.TempDir()
 	writeFiles(t, root, map[string]string{
-		"app/" + ModFileName:     "module example.com/app\n\nrequire (\n    github.com/acme/laravel-dex v0.0.0 as laravel\n)\nreplace github.com/acme/laravel-dex => ../fw\n",
-		"app/http/users.dx":      "",
-		"fw/" + ModFileName:      "module github.com/acme/laravel-dex\n",
-		"fw/route.dx":            "",
-		"fw/laravel-dex.dx":      "",
-		"clash/" + ModFileName:   "module example.com/clash\n\nrequire github.com/acme/laravel-dex v0.0.0 as laravel\nreplace github.com/acme/laravel-dex => ../fw\n",
-		"clash/laravel/route.dx": "",
+		"app/" + ModFileName:   "module example.com/app\n\nrequire (\n    github.com/acme/savy-fw v0.0.0 as savy\n)\nreplace github.com/acme/savy-fw => ../fw\n",
+		"app/http/users.dx":    "",
+		"fw/" + ModFileName:    "module github.com/acme/savy-fw\n",
+		"fw/route.dx":          "",
+		"fw/savy-fw.dx":        "",
+		"clash/" + ModFileName: "module example.com/clash\n\nrequire github.com/acme/savy-fw v0.0.0 as savy\nreplace github.com/acme/savy-fw => ../fw\n",
+		"clash/savy/route.dx":  "",
 	})
 	mod, err := FindMod(filepath.Join(root, "app"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := importFile(mod, filepath.Join(root, "app", "http"), "laravel/route")
+	got, err := importFile(mod, filepath.Join(root, "app", "http"), "savy/route")
 	if err != nil || got != filepath.Join(root, "fw", "route.dx") {
-		t.Errorf("laravel/route = %q, %v", got, err)
+		t.Errorf("savy/route = %q, %v", got, err)
 	}
-	got, err = importFile(mod, filepath.Join(root, "app"), "laravel")
-	if err != nil || got != filepath.Join(root, "fw", "laravel-dex.dx") {
-		t.Errorf("laravel alone = %q, %v; want the module's root file", got, err)
+	got, err = importFile(mod, filepath.Join(root, "app"), "savy")
+	if err != nil || got != filepath.Join(root, "fw", "savy-fw.dx") {
+		t.Errorf("savy alone = %q, %v; want the module's root file", got, err)
 	}
 
 	clash, err := FindMod(filepath.Join(root, "clash"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := importFile(clash, filepath.Join(root, "clash"), "laravel/route"); err == nil || !strings.Contains(err.Error(), "could be") {
+	if _, err := importFile(clash, filepath.Join(root, "clash"), "savy/route"); err == nil || !strings.Contains(err.Error(), "could be") {
 		t.Errorf("a folder named like the module: %v", err)
 	}
 }

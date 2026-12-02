@@ -388,7 +388,7 @@ func (p *Parser) InstantiateFunc(name string, args []ast.Type) (*ast.Function, [
 // InstantiateDecl instantiates a template this parser did not capture — a user
 // module's — under the flat name given, resolving its types through that
 // module's import names.
-func (p *Parser) InstantiateDecl(decl *ast.GenericDecl, args []ast.Type, flat string, moduleAliases map[string]string) (*ast.Function, []ast.StructDef, error) {
+func (p *Parser) InstantiateDecl(decl *ast.GenericDecl, args []ast.Type, flat string, moduleAliases map[string]string, stdTypes []string) (*ast.Function, []ast.StructDef, error) {
 	if len(args) != len(decl.TypeParams) {
 		return nil, nil, fmt.Errorf("%s takes %d type argument(s), got %d", decl.Name, len(decl.TypeParams), len(args))
 	}
@@ -396,6 +396,14 @@ func (p *Parser) InstantiateDecl(decl *ast.GenericDecl, args []ast.Type, flat st
 	before := len(*p.instantiatedStructs)
 	child := p.childParser(decl, substFor(decl, args, flat))
 	child.moduleAliases = moduleAliases
+	// Copied, not added to: the map is this parser's own.
+	child.structNames = make(map[string]bool, len(p.structNames)+len(stdTypes))
+	for name := range p.structNames {
+		child.structNames[name] = true
+	}
+	for _, name := range stdTypes {
+		child.structNames[name] = true
+	}
 	fn, err := child.parseFunction()
 	if err != nil {
 		return nil, nil, err

@@ -480,6 +480,9 @@ type ModuleGeneric struct {
 	// blocks), and OwnNames its top-level names, which are prefixed.
 	Renames  map[string]string
 	OwnNames map[string]bool
+	// StdTypes are the struct types the file's stdlib imports provide
+	// (HttpRequest for `import "http"`), which the reading parser may not know.
+	StdTypes []string
 }
 
 type GenericDecl struct {

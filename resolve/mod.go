@@ -21,8 +21,8 @@ type Mod struct {
 	Path    string
 	Require map[string]string
 	Replace map[string]string
-	// Names maps the short name a require gives a module, `as laravel`, to its
-	// path, so `import "laravel/route"` reads from that module.
+	// Names maps the short name a require gives a module, `as savy`, to its
+	// path, so `import "savy/route"` reads from that module.
 	Names map[string]string
 	// Dex is the oldest compiler the module builds with, from its `dex`
 	// directive, as in "0.9.14"; empty when it names none. DexLine is the
@@ -328,8 +328,8 @@ func InitMod(dir, path string) (string, error) {
 var shortNameRe = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`)
 
 // named turns an import whose first segment is a require's short name into the
-// module path it stands for: "laravel/route" into
-// "github.com/ensamuel7/laravel-dex/route".
+// module path it stands for: "savy/route" into
+// "github.com/ensamuel7/savy/route".
 func (m *Mod) named(path string) (string, bool) {
 	if m == nil {
 		return "", false

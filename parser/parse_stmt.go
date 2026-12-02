@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"fmt"
+
 	"github.com/ensamuel7/dex/ast"
 	"github.com/ensamuel7/dex/token"
 )
@@ -765,6 +767,10 @@ func (p *Parser) parseExprStmt() (ast.Stmt, error) {
 			p.pos = saved
 		} else if p.check(token.TokenRBracket) {
 			p.advance() // consume ']'
+			if p.check(token.TokenDot) && p.pos+2 < len(p.tokens) &&
+				p.tokens[p.pos+1].Kind == token.TokenIdent && p.tokens[p.pos+2].Kind == token.TokenAssign {
+				return p.elementFieldAssign(pos, name, index)
+			}
 			if p.check(token.TokenAssign) {
 				p.advance() // consume '='
 				value, err := p.parseExpr(0)
@@ -964,4 +970,33 @@ func (p *Parser) enumPatternFromCtor(ctor *ast.EnumCtorExpr) (*ast.EnumPatternEx
 		Pos: ctor.Pos, EnumName: ctor.EnumName, Variant: ctor.Variant,
 		EnumType: ctor.EnumType, Binds: binds,
 	}, nil
+}
+
+// elementFieldAssign reads `name[index].field = value`, positioned at the dot.
+// An element is a struct held by value, so this is the copy-out, set, write-back
+// a reader would otherwise spell out:
+//
+//	{ let i = index; let e = name[i]; e.field = value; name[i] = e }
+//
+// The index is read once, into a local of its own, so an index with a side
+// effect, or one the value changes, names the same element on both sides.
+func (p *Parser) elementFieldAssign(pos ast.Pos, name string, index ast.Expr) (ast.Stmt, error) {
+	p.advance() // consume '.'
+	field := p.current().Value
+	p.advance() // consume field name
+	p.advance() // consume '='
+	value, err := p.parseExpr(0)
+	if err != nil {
+		return nil, err
+	}
+
+	at := fmt.Sprintf("_dex_at_%d_%d", pos.Line, pos.Col)
+	elem := fmt.Sprintf("_dex_elem_%d_%d", pos.Line, pos.Col)
+	array := &ast.Ident{Pos: pos, Name: name}
+	return &ast.BlockStmt{Pos: pos, Stmts: []ast.Stmt{
+		&ast.LetStmt{Pos: pos, Name: at, Type: ast.TypeInferred, Value: index},
+		&ast.LetStmt{Pos: pos, Name: elem, Type: ast.TypeInferred, Value: &ast.IndexExpr{Pos: pos, Array: array, Index: &ast.Ident{Pos: pos, Name: at}}},
+		&ast.FieldAssignStmt{Pos: pos, Object: &ast.Ident{Pos: pos, Name: elem}, Field: field, Value: value},
+		&ast.IndexAssignStmt{Pos: pos, Array: array, Index: &ast.Ident{Pos: pos, Name: at}, Value: &ast.Ident{Pos: pos, Name: elem}},
+	}}, nil
 }

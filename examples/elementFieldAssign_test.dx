@@ -1,0 +1,45 @@
+struct Tag {
+    name: string
+}
+
+struct Item {
+    id: int
+    label: string
+    tags: Tag[]
+}
+
+let calls: int = 0
+
+fn next(): int {
+    calls++
+    return calls - 1
+}
+
+fn main(): void {
+    let items: Item[] = [Item { id: 1, label: "a", tags: [] }, Item { id: 2, label: "b", tags: [] }]
+
+    // A field of an element is set in place, in the array.
+    items[1].label = "changed"
+    assert(items[1].label == "changed")
+    assert(items[0].label == "a")
+
+    for (let i: int = 0; i < items.len(); i++) {
+        items[i].tags = [Tag { name: "t" + items[i].id }]
+        items[i].id = items[i].id * 10
+    }
+
+    assert(items[0].tags[0].name == "t1")
+    assert(items[1].tags[0].name == "t2")
+    assert(items[1].id == 20)
+
+    // The index is read once.
+    items[next()].label = "first"
+    assert(calls == 1)
+    assert(items[0].label == "first")
+    assert(items[1].label == "changed")
+
+    // An array is shared, so a copy of it sees the change.
+    let same: Item[] = items
+    same[0].label = "shared"
+    assert(items[0].label == "shared")
+}

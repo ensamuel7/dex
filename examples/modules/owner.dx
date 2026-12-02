@@ -1,0 +1,23 @@
+// Owner and pet import each other, as two models whose relations name each
+// other do: an owner's pets, and a pet's owner.
+import "pet"
+
+struct Owner {
+    id: int
+    name: string
+}
+
+fn all(): Owner[] {
+    return [Owner { id: 1, name: "Ada" }, Owner { id: 2, name: "Grace" }]
+}
+
+fn pets(o: Owner): pet.Pet[] {
+    let out: pet.Pet[] = []
+    foreach (pet.all() as p) {
+        if (p.ownerId == o.id) {
+            out.push(p)
+        }
+    }
+
+    return out
+}

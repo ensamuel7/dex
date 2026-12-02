@@ -1,0 +1,18 @@
+import "modules/owner"
+import "modules/pet"
+
+fn main(): void {
+    // Two modules that import each other: each names the other's struct and
+    // calls its functions.
+    let ada: owner.Owner = owner.all()[0]
+    let pets: pet.Pet[] = owner.pets(ada)
+    assert(pets.len() == 2)
+    assert(pets[1].name == "Tom")
+
+    let kit: pet.Pet = pet.all()[2]
+    let found: owner.Owner? = pet.ownerOf(kit)
+    assert(found != null)
+    if (found != null) {
+        assert(found.name == "Grace")
+    }
+}

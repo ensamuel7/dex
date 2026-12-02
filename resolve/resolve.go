@@ -634,6 +634,33 @@ func (r *resolver) resolveImports(sourceDir string) error {
 	return nil
 }
 
+// declareStructs registers the names of the structs a module declares at its
+// top level before its imports are read, so a module that imports this one
+// back can name them. The parse of this module fills in their fields; a
+// generic struct is left out, as it is instantiated rather than declared.
+func declareStructs(tokens []token.Token, moduleName string) {
+	depth := 0
+	for i, tok := range tokens {
+		switch tok.Kind {
+		case token.TokenLBrace:
+			depth++
+		case token.TokenRBrace:
+			depth--
+		case token.TokenStruct:
+			if depth != 0 || i+1 >= len(tokens) || tokens[i+1].Kind != token.TokenIdent {
+				continue
+			}
+			if i+2 < len(tokens) && tokens[i+2].Kind == token.TokenLt {
+				continue
+			}
+			flat := ast.QualifiedStructName(moduleName, tokens[i+1].Value)
+			if _, ok := ast.LookupStructType(flat); !ok {
+				ast.RegisterStructType(ast.StructDef{Name: flat, Module: moduleName})
+			}
+		}
+	}
+}
+
 func (r *resolver) identity(absPath string, ref ImportRef) string {
 	if id, ok := r.ids[absPath]; ok {
 		return id
@@ -658,6 +685,8 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	if err != nil {
 		return err
 	}
+
+	declareStructs(tokens, moduleName)
 
 	subImports := ExtractImports(tokens)
 	importPaths := make([]string, 0, len(subImports))
@@ -695,8 +724,15 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 			}
 			continue
 		}
+		// An import back into a module still being read: models that name
+		// each other, a user's posts and a post's author. Its struct names were
+		// declared when it started, so this file parses against them, and the
+		// module itself is merged when its own read finishes.
 		if processing[subAbsPath] {
-			return fmt.Errorf("circular import detected: '%s'", subPath)
+			if !containsString(program.UserModules, subModuleName) {
+				program.UserModules = append(program.UserModules, subModuleName)
+			}
+			continue
 		}
 
 		if err := r.resolveModuleFile(subFilePath, subAbsPath, subModuleName); err != nil {

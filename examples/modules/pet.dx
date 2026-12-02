@@ -1,0 +1,20 @@
+import "owner"
+
+struct Pet {
+    ownerId: int
+    name: string
+}
+
+fn all(): Pet[] {
+    return [Pet { ownerId: 1, name: "Rex" }, Pet { ownerId: 1, name: "Tom" }, Pet { ownerId: 2, name: "Kit" }]
+}
+
+fn ownerOf(p: Pet): owner.Owner? {
+    foreach (owner.all() as o) {
+        if (o.id == p.ownerId) {
+            return o
+        }
+    }
+
+    return null
+}

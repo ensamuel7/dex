@@ -2706,6 +2706,33 @@ The same file imported by two names is one module, not two: its state is shared,
 and `import "model/billing" as "bill"` in one file and `import "model/billing"`
 in another both reach it.
 
+### Modules that import each other
+
+Two modules may import each other, as two models whose relations name each other
+do: a user's posts, and a post's author.
+
+```dex
+// user.dx
+import "post"
+
+struct User { id: long }
+
+fn posts(u: User): post.Post[] { ... }
+
+// post.dx
+import "user"
+
+struct Post { userId: long }
+
+fn author(p: Post): user.User? { ... }
+```
+
+Each names the other's structs and calls its functions. A module's struct names
+are known from the moment it starts being read, so the module that imports it
+back can use them before it has been read to the end. A generic struct is not
+among them: a type built from a generic declared in the other module of a cycle
+is not available to it.
+
 ### Aliasing an import
 
 `as` gives an import a different module name, which is how two files with the

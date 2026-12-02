@@ -556,6 +556,11 @@ A replace names a directory only, and must be
 required, so deleting it leaves a complete file. A module path imported whole
 reads `<root>/<last segment>.dx`.
 
+`@/rest` (`RootPrefix`, `rootFile`) is read from the dex.mod nearest the
+importing file, not the program's, so a library's `@/` stays inside the library.
+It is not a module path to `IsModulePath`, so `CheckModuleImports` skips it and a
+missing file is reported when it is opened.
+
 A required module that is not replaced is read from the module cache
 (`resolve/get.go`): `ModuleDir` is `<cache>/<path>@<version>`, the cache is
 `~/.dex/pkg/mod` or `DEX_MODCACHE`. A build never fetches; `CheckModuleImports`

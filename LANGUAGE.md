@@ -2703,7 +2703,16 @@ import "github.com/acme/greet/internal/shout"
 ```
 
 The project's own module path reaches any file from any other, without `../`
-chains. Importing a module path whole — `github.com/acme/greet` — reads the file
+chains, and `@/` is short for it — the root of the module the importing file
+belongs to:
+
+```dex
+import "@/app/controllers/users"            // <root>/app/controllers/users.dx
+import "github.com/acme/web/app/controllers/users"   // the same file
+```
+
+Inside a library, `@/` is the library's root, not the program's, so a library
+can use it for its own files wherever it is read from. Importing a module path whole — `github.com/acme/greet` — reads the file
 at that module's root named after its last segment, `greet.dx`, because an
 import names a file and a module is a folder of them.
 

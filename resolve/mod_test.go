@@ -233,3 +233,32 @@ func TestProjectFilesStopAtTheProject(t *testing.T) {
 		t.Fatalf("ProjectFiles = %v, want %v (a replaced library outside the project is not its source)", got, want)
 	}
 }
+
+func TestRootImportsAreTheImportingModules(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{
+		"app/" + ModFileName: "module example.com/app\n\nrequire example.com/lib v0.1.0\nreplace example.com/lib => ../lib\n",
+		"app/main.dx":        "",
+		"app/deep/a/b.dx":    "",
+		"lib/" + ModFileName: "module example.com/lib\n",
+		"lib/http/reply.dx":  "",
+	})
+	mod, err := FindMod(filepath.Join(root, "app"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := importFile(mod, filepath.Join(root, "app", "deep", "a"), "@/main")
+	if err != nil || got != filepath.Join(root, "app", "main.dx") {
+		t.Errorf("@/main from deep in the app = %q, %v", got, err)
+	}
+
+	got, err = importFile(mod, filepath.Join(root, "lib"), "@/http/reply")
+	if err != nil || got != filepath.Join(root, "lib", "http", "reply.dx") {
+		t.Errorf("@/http/reply from the library = %q, %v; want the library's own file", got, err)
+	}
+
+	if _, err := importFile(nil, t.TempDir(), "@/x"); err == nil || !strings.Contains(err.Error(), "no dex.mod") {
+		t.Errorf("@/ with no dex.mod: %v", err)
+	}
+}

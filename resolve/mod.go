@@ -170,6 +170,9 @@ func ParseMod(file, src string) (*Mod, error) {
 }
 
 func importFile(mod *Mod, fromDir, path string) (string, error) {
+	if rest, ok := strings.CutPrefix(path, RootPrefix); ok {
+		return rootFile(fromDir, path, rest)
+	}
 	if !IsModulePath(path) {
 		return filepath.Join(fromDir, path+".dx"), nil
 	}
@@ -233,6 +236,25 @@ func CheckModuleImports(imports []ImportRef, sourceDir, filename string) error {
 		}
 	}
 	return nil
+}
+
+// RootPrefix starts an import read from the root of the module the importing
+// file belongs to: `@/app/controllers/users` is that module's own path followed
+// by the rest, without having to spell the path out.
+const RootPrefix = "@/"
+
+// rootFile resolves an `@/` import against the dex.mod nearest the importing
+// file, not the program's: a library's `@/response` is the library's, wherever
+// the program reading it lives.
+func rootFile(fromDir, path, rest string) (string, error) {
+	owner, err := FindMod(fromDir)
+	if err != nil {
+		return "", err
+	}
+	if owner == nil {
+		return "", fmt.Errorf("import %q starts at the project root, and there is no %s here or above to say where that is — create one with: dex mod init <module path>", path, ModFileName)
+	}
+	return filepath.Join(owner.Dir, filepath.FromSlash(rest)+".dx"), nil
 }
 
 func ImportFile(sourceDir, fromDir, path string) (string, error) {

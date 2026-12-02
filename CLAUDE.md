@@ -818,11 +818,28 @@ there and then, not at the drain, because the call that built it is checked
 first; its methods are flattened by `resolve.Instantiator`, which is why
 `checker.Instantiator` returns functions beside structs.
 
+A user module's generic struct is captured during pre-registration
+(`registerStructTemplates`, `parser.CaptureGenericStructs`), with the file's
+import names and stdlib types, into `moduleStructTemplates`; the scan no longer
+registers `struct Box<T>` as a plain placeholder. Any parser instantiates one
+through `instantiateTemplate` as the declaring module, and the instance keeps
+that module as `StructDef.Module`. An instance whose module is not the program
+being parsed (`Program.Module`, set for a module while it is resolved) is
+foreign: `FlattenStructMethods` passes over it, the merge does not list it under
+the importing module, and `makeForeignInstanceMethods` dedupes instances by name
+and makes the methods of each foreign one in its module's `ModuleScope` once
+every module is read. A check-time instance goes through the same
+`methodsInScope`, from `Instantiator.instanceMethods`, which is why the
+instantiator holds the program. A module's own generic struct literal in an
+expression, `Guarded<C> { ... }`, works inside the module; another file cannot
+write one as a literal yet, only name the type.
+
+Lint reports one finding per template position however many instances share it
+(`dedupe`), and never a lambda's unread parameter: its type is set by whatever
+receives it.
+
 Deliberately not supported, each with its own reason rather than a shared
-"unimplemented": a user module cannot declare a generic struct (it instantiates
-while a file is parsed, and a module is read after the main program was parsed
-— `resolveModuleFile` rejects it by name); there are no type parameter
-bounds.
+"unimplemented": there are no type parameter bounds.
 
 ## An interface value owns a copy, and that is why it can be stored
 

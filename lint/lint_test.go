@@ -241,7 +241,7 @@ func lintProject(t *testing.T, files map[string]string) []Finding {
 	ast.ResetStructTypes()
 	ast.ResetFuncTypes()
 	ast.ResetStructArrayTypes()
-	parser.ResetTypeAliases()
+	parser.ResetModuleTemplates()
 	stdlib.RegisterAllModuleTypes()
 	ast.RegisterExceptionType()
 
@@ -506,7 +506,7 @@ fn main(): void {
         assert(true)
     }
 }
-`, RuleUnusedParam)
+`)
 }
 
 func TestMainIsToldToCatchRatherThanDeclare(t *testing.T) {
@@ -1263,4 +1263,38 @@ fn main(): void {
     assert(f(1, 2) == 2)
 }
 `)
+}
+
+func TestLambdaParametersAreTheirTypesContract(t *testing.T) {
+	assertRules(t, `
+fn apply(f: fn(int, int): int): int {
+    return f(1, 2)
+}
+
+fn main(): void {
+    assert(apply(fn(a: int, b: int): int { return a }) == 1)
+}
+`)
+}
+
+func TestATemplateMethodIsReportedOnce(t *testing.T) {
+	findings := lintSource(t, `
+struct Box<T> {
+    value: T
+
+    fn put(x: T, unused: int): void {
+        self.value = x
+    }
+}
+
+fn main(): void {
+    let a: Box<int> = Box<int> { value: 1 }
+    let b: Box<string> = Box<string> { value: "s" }
+    a.put(2, 0)
+    b.put("t", 0)
+}
+`, Options{})
+	if n := len(findings); n != 1 {
+		t.Errorf("got %d findings, want the template's one: %s", n, detail(findings))
+	}
 }

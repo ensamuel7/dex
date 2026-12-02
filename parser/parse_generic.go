@@ -73,7 +73,9 @@ func (p *Parser) captureGenericDecl() (*ast.GenericDecl, error) {
 	for p.pos < len(p.tokens) && p.tokens[p.pos].Kind == token.TokenAnnotation {
 		p.advance()
 	}
+	private := false
 	for p.check(token.TokenPublic) || p.check(token.TokenPrivate) {
+		private = private || p.check(token.TokenPrivate)
 		p.advance()
 	}
 	declPos := p.nodePos()
@@ -123,6 +125,7 @@ func (p *Parser) captureGenericDecl() (*ast.GenericDecl, error) {
 		TypeParams: params,
 		Tokens:     toTokenLikes(p.tokens[start:p.pos]),
 		Module:     p.module,
+		IsPrivate:  private,
 	}, nil
 }
 
@@ -304,10 +307,17 @@ func substFor(decl *ast.GenericDecl, args []ast.Type, flat string) genericSubst 
 // type. An instantiation already built is returned as it stands, which is what
 // makes two mentions of `Box<int>` the same type rather than two.
 func (p *Parser) instantiateStruct(name string, args []ast.Type) (ast.Type, error) {
-	decl := p.genericStructs[name]
+	decl, tmpl := p.genericStruct(name)
 	if decl == nil {
 		return 0, p.errorf("unknown generic struct '%s'", name)
 	}
+	return p.instantiateTemplate(decl, tmpl, args)
+}
+
+// instantiateTemplate builds an instance of a template, this file's own or a
+// module's; a module's is read with that module's import names and types.
+func (p *Parser) instantiateTemplate(decl *ast.GenericDecl, tmpl *structTemplate, args []ast.Type) (ast.Type, error) {
+	name := decl.Name
 	if len(args) != len(decl.TypeParams) {
 		return 0, p.errorf("%s takes %d type argument(s), got %d",
 			name, len(decl.TypeParams), len(args))
@@ -332,6 +342,12 @@ func (p *Parser) instantiateStruct(name string, args []ast.Type) (ast.Type, erro
 	p.structNames[flat] = true
 
 	child := p.childParser(decl, substFor(decl, args, MangleGenericName(name, args)))
+	if tmpl != nil {
+		child.moduleAliases = tmpl.aliases
+		for _, n := range tmpl.stdTypes {
+			child.structNames[n] = true
+		}
+	}
 	sd, err := child.parseStructDef()
 	if err != nil {
 		delete(p.structNames, flat)

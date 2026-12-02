@@ -1,0 +1,22 @@
+import "route"
+
+struct Ctx {
+    user: string
+}
+
+fn check(who: string): Ctx? {
+    return Ctx { user: who + "!" }
+}
+
+fn routes(): route.Guarded<Ctx> {
+    let g: route.Guarded<Ctx> = route.guard(check)
+    g.get("/admin", fn(who: string, c: Ctx): string {
+        return c.user
+    })
+    return g
+}
+
+fn ints(): string {
+    let g: route.Guarded<int> = route.box(7)
+    return g.count()
+}

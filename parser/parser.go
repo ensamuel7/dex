@@ -1086,7 +1086,21 @@ func (p *Parser) parseType() (ast.Type, error) {
 			p.advance() // consume '.'
 			p.advance() // consume alias name
 			base = t
-		} else if _, isGeneric := p.genericStructs[name]; isGeneric {
+		} else if decl, tmpl := p.moduleStructTemplate(name, p.peekQualifiedName()); decl != nil && p.pos+3 < len(p.tokens) && p.tokens[p.pos+3].Kind == token.TokenLt {
+			// `route.Guarded<Ctx>`: another module's generic struct.
+			p.advance() // consume module name
+			p.advance() // consume '.'
+			p.advance() // consume the template's name
+			args, err := p.parseTypeArgList()
+			if err != nil {
+				return 0, err
+			}
+			t, err := p.instantiateTemplate(decl, tmpl, args)
+			if err != nil {
+				return 0, err
+			}
+			base = t
+		} else if decl, _ := p.genericStruct(name); decl != nil {
 			// `Box<int>` in a type position: the instantiation is built here
 			// and from now on it is an ordinary struct type.
 			p.advance()

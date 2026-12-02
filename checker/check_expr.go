@@ -929,6 +929,9 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 				prefixedName := e.Module + "_" + e.Name
 				sig, ok := c.funcs[prefixedName]
 				if !ok && c.isGenericFunc(prefixedName) {
+					if c.genericFuncs[prefixedName].IsPrivate {
+						return 0, c.errAt(e.Pos, "function '%s' in module '%s' is private", e.Name, e.Module)
+					}
 					// From here it is the module's template called by its flat
 					// name, which the bare-call path instantiates.
 					e.Module, e.Name = "", prefixedName

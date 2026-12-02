@@ -267,9 +267,12 @@ func (l *linter) visitExprs(expr ast.Expr, sc *scope) {
 		inner := newScope(sc)
 		for i := range lam.Params {
 			p := &lam.Params[i]
+			// A lambda is always handed to something whose function type
+			// sets its parameters, so an unread one is that contract, as for a
+			// function passed as a value.
 			l.declare(inner, &binding{
 				name: p.Name, pos: p.Pos, what: "parameter",
-				rule: RuleUnusedParam, annotations: p.Annotations,
+				rule: RuleUnusedParam, annotations: p.Annotations, quiet: true,
 			})
 		}
 		l.walkBlock(lam.Body, inner)

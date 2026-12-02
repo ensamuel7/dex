@@ -339,7 +339,7 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 		// `Box<int> { ... }` or `Box<int>(...)`: the instantiation is built
 		// here, and from this point the literal or constructor call that
 		// follows names an ordinary struct.
-		if _, isGeneric := p.genericStructs[name]; isGeneric && p.check(token.TokenLt) {
+		if decl, _ := p.genericStruct(name); decl != nil && p.check(token.TokenLt) {
 			args, err := p.parseTypeArgList()
 			if err != nil {
 				return nil, err

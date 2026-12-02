@@ -1920,16 +1920,11 @@ Each instantiation is read as the module that declared it: its calls to the
 module's own functions, constants, aliases and imports mean the module's, even
 when the type argument is a type the module has never heard of.
 
+A module may declare a generic struct too, and another file names it by the
+module: `route.Guarded<Ctx>`. Its methods are the module's code wherever it is
+instantiated, and one instance named in several files is one type.
+
 ### What is not supported yet
-
-- **A user module cannot declare a generic struct.** A struct instantiates while
-  a file is parsed, and a module is read after the main program already was.
-  Declaring one is a clear error:
-
-  ```
-  helper.dx: 'Box' is a generic struct, and a user module cannot declare one yet
-  — move it into the main program
-  ```
 
 - **No type parameter bounds.** `fn show<T: Stringer>(x: T)` does not parse. A
   generic body may only do what every type supports, so an operation the type

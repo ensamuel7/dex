@@ -1,7 +1,10 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -62,4 +65,26 @@ func TestFormatOnByDefault(t *testing.T) {
 		}
 	}
 	noFormat = false
+}
+
+func TestAModulesPrivateGenericIsRefusedOutsideIt(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"lib/m.dx": "private fn pick<T>(x: T): T {\n    return x\n}\n\nfn open<T>(x: T): T {\n    return pick(x)\n}\n",
+		"main.dx":  "import \"lib/m\"\n\nfn main(): void {\n    assert(m.open(1) == 1)\n    assert(m.pick(2) == 2)\n}\n",
+	}
+	for name, body := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err := frontend(filepath.Join(dir, "main.dx"))
+	if err == nil || !strings.Contains(err.Error(), "function 'pick' in module 'm' is private") || !strings.Contains(err.Error(), ":5:") {
+		t.Fatalf("calling a module's private generic from outside: %v", err)
+	}
 }

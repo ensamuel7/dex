@@ -34,9 +34,11 @@ func RegisterModuleAlias(module, name string, tokens []token.Token) {
 	moduleAliases[ast.QualifiedStructName(module, name)] = aliasSource{module: module, tokens: tokens}
 }
 
-// ResetTypeAliases forgets every module's aliases, for the next compilation.
-func ResetTypeAliases() {
+// ResetModuleTemplates forgets every module's aliases and generic struct
+// templates, for the next compilation.
+func ResetModuleTemplates() {
 	moduleAliases = map[string]aliasSource{}
+	moduleStructTemplates = map[string]structTemplate{}
 }
 
 // IsAliasDecl reports whether tokens[i:] begins `type Name =`. The external

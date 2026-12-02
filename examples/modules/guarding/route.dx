@@ -1,0 +1,48 @@
+import "str"
+
+const PREFIX: string = "/api"
+
+struct Guarded<C> {
+    prefix: string
+    check: fn(string): C?
+    names: string[]
+
+    fn get(path: string, h: fn(string, C): string): void {
+        names.push(full(prefix + path))
+    }
+
+    fn call(who: string, h: fn(string, C): string): string {
+        let c: C? = check(who)
+        if (c == null) {
+            return "refused"
+        }
+
+        return h(who, c)
+    }
+
+    fn count(): string {
+        return str.fromInt(names.len())
+    }
+}
+
+fn full(path: string): string {
+    return PREFIX + path
+}
+
+fn guard<C>(check: fn(string): C?): Guarded<C> {
+    return Guarded<C> { prefix: "", check: check, names: [] }
+}
+
+fn box<T>(x: T): Guarded<T> {
+    return Guarded<T> { prefix: "/box", check: fn(s: string): T? {
+        return x
+    }, names: [] }
+}
+
+fn selfUse(): string {
+    let g: Guarded<int> = box(1)
+    g.get("/x", fn(s: string, n: int): string {
+        return s
+    })
+    return g.count()
+}

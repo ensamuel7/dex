@@ -122,7 +122,21 @@ func Run(program *ast.Program, opts Options) []Finding {
 		}
 		return l.findings[i].Rule < l.findings[j].Rule
 	})
-	return l.findings
+	return dedupe(l.findings)
+}
+
+// dedupe drops a finding identical to the one before it. Every instance of a
+// generic struct shares its template's positions, so one unread parameter in
+// a template method was reported once per instance.
+func dedupe(findings []Finding) []Finding {
+	out := findings[:0]
+	for i, f := range findings {
+		if i > 0 && f == findings[i-1] {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 type linter struct {

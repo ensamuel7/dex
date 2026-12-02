@@ -219,11 +219,13 @@ func preRegisterStructsFromFile(mod *Mod, filePath string, ids map[string]string
 			parser.RegisterModuleAlias(module, tokens[i+1].Value, tokens[i+3:])
 		}
 	}
+	registerStructTemplates(mod, tokens, module, filePath, ids)
 
 	// Placeholders; the full definitions are filled in when the modules are
-	// parsed, and registration is idempotent.
+	// parsed, and registration is idempotent. A generic struct is a template,
+	// not a type, and registered above instead.
 	for i := 0; i < len(tokens)-1; i++ {
-		if tokens[i].Kind == token.TokenStruct && tokens[i+1].Kind == token.TokenIdent {
+		if tokens[i].Kind == token.TokenStruct && tokens[i+1].Kind == token.TokenIdent && (i+2 >= len(tokens) || tokens[i+2].Kind != token.TokenLt) {
 			name := tokens[i+1].Value
 			*found = append(*found, ModuleType{Module: module, Name: name, Kind: "struct"})
 			ast.RegisterStructType(ast.StructDef{Name: ast.QualifiedStructName(module, name), Module: module})
@@ -348,7 +350,65 @@ func ResolveUserModules(program *ast.Program, sourceDir string) error {
 	ordered = append(ordered, program.GlobalLets[mainGlobals:]...)
 	program.GlobalLets = append(ordered, program.GlobalLets[:mainGlobals]...)
 	resolveQualifiedGlobals(program)
+	makeForeignInstanceMethods(program)
 	return nil
+}
+
+// isForeignInstance reports an instance of another module's generic struct,
+// built while this program was parsed: its methods are that module's code.
+func isForeignInstance(sd *ast.StructDef, program *ast.Program) bool {
+	return sd.InstanceOf != "" && sd.Module != program.Module
+}
+
+// makeForeignInstanceMethods makes the methods of every module struct
+// instantiated outside its module, once every module has been read: they are
+// flattened, renamed and prefixed in the module's own scope, exactly as that
+// module's own methods were, and listed under the module so a call finds them.
+// One instance built in several files keeps one definition.
+func makeForeignInstanceMethods(program *ast.Program) {
+	seen := map[string]bool{}
+	kept := program.Structs[:0]
+	var foreign []ast.StructDef
+	for _, sd := range program.Structs {
+		if seen[sd.Name] {
+			continue
+		}
+		seen[sd.Name] = true
+		kept = append(kept, sd)
+		if sd.InstanceOf != "" && sd.Module != "" && program.StructModule[sd.Name] == "" {
+			foreign = append(foreign, sd)
+		}
+	}
+	program.Structs = kept
+
+	for _, sd := range foreign {
+		scope := program.ModuleScopes[sd.Module]
+		if scope == nil {
+			continue
+		}
+		if program.StructModule == nil {
+			program.StructModule = map[string]string{}
+		}
+		program.StructModule[sd.Name] = sd.Module
+		program.Functions = append(program.Functions, methodsInScope([]ast.StructDef{sd}, scope)...)
+	}
+}
+
+// methodsInScope flattens structs' methods and reads them as scope's module
+// reads its own: imports renamed, its names prefixed, each function named as
+// the module's.
+func methodsInScope(structs []ast.StructDef, scope *ast.ModuleScope) []ast.Function {
+	fns := flattenMethods(structs)
+	for i := range fns {
+		fn := &fns[i]
+		renameModuleRefs(fn, scope.Renames)
+		fn.Name = scope.Module + "_" + fn.Name
+		visible := withoutShadowed(scope.OwnNames, fn)
+		for _, stmt := range fn.Body {
+			prefixCallsInStmt(stmt, scope.Module, visible)
+		}
+	}
+	return fns
 }
 
 type resolver struct {
@@ -666,10 +726,7 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	// module is read after the main program already was. Said plainly rather
 	// than merged into nothing, which reported the call as an undefined
 	// function and named no reason.
-	if len(modProgram.GenericStructs) > 0 {
-		return fmt.Errorf("%s: '%s' is a generic struct, and a user module cannot declare one yet — move it into the main program", filePath, modProgram.GenericStructs[0].Name)
-	}
-
+	modProgram.Module = moduleName
 	FlattenStructMethods(modProgram)
 
 	names := map[string]string{}
@@ -708,7 +765,12 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	for _, gd := range modProgram.GenericFuncs {
 		ownNames[gd.Name] = true
 	}
-	mergeModuleGenerics(program, modProgram, &ast.ModuleGeneric{Module: moduleName, Aliases: aliases, Renames: names, OwnNames: ownNames, StdTypes: typeNames})
+	scope := &ast.ModuleScope{Module: moduleName, Aliases: aliases, Renames: names, OwnNames: ownNames, StdTypes: typeNames}
+	if program.ModuleScopes == nil {
+		program.ModuleScopes = map[string]*ast.ModuleScope{}
+	}
+	program.ModuleScopes[moduleName] = scope
+	mergeModuleGenerics(program, modProgram, scope)
 
 	for i := range modProgram.Functions {
 		fn := &modProgram.Functions[i]
@@ -751,6 +813,11 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	program.GlobalLets = append(program.GlobalLets, modProgram.GlobalLets...)
 
 	for _, sd := range modProgram.Structs {
+		// Another module's instance is that module's, and is given its methods
+		// once every module has been read (makeForeignInstanceMethods).
+		if isForeignInstance(&sd, modProgram) {
+			continue
+		}
 		if program.StructModule == nil {
 			program.StructModule = make(map[string]string)
 		}
@@ -949,7 +1016,7 @@ func prefixCallsInExpr(expr ast.Expr, moduleName string, modNames map[string]boo
 // bare field references in their bodies to read through it.
 func FlattenStructMethods(program *ast.Program) {
 	for _, sd := range program.Structs {
-		if len(sd.Methods) == 0 {
+		if len(sd.Methods) == 0 || isForeignInstance(&sd, program) {
 			continue
 		}
 
@@ -1403,37 +1470,58 @@ func containsInterface(list []ast.InterfaceDef, name string) bool {
 
 type Instantiator struct {
 	*parser.Parser
-	Aliases  map[string]string
-	Generics map[string]*ast.ModuleGeneric
+	Program *ast.Program
 }
 
 func (in Instantiator) InstantiateFunc(name string, args []ast.Type) (*ast.Function, []ast.StructDef, []ast.Function, error) {
 	var fn *ast.Function
 	var structs []ast.StructDef
 	var err error
-	if mg, ok := in.Generics[name]; ok {
+	if mg, ok := in.Program.ModuleGenerics[name]; ok {
 		fn, structs, err = in.instantiateModuleFunc(name, mg, args)
 	} else {
 		fn, structs, err = in.Parser.InstantiateFunc(name, args)
 		if err == nil && fn != nil {
-			renameModuleRefs(fn, in.Aliases)
+			renameModuleRefs(fn, in.Program.ModuleAliases)
 		}
 	}
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return fn, structs, flattenMethods(structs), nil
+	return fn, structs, in.instanceMethods(structs), nil
+}
+
+// instanceMethods makes the methods of structs an instantiation built: a module
+// struct's in its module's scope, and listed under that module.
+func (in Instantiator) instanceMethods(structs []ast.StructDef) []ast.Function {
+	var fns []ast.Function
+	for _, sd := range structs {
+		scope := in.Program.ModuleScopes[sd.Module]
+		if sd.Module == "" || scope == nil {
+			fns = append(fns, flattenMethods([]ast.StructDef{sd})...)
+			continue
+		}
+		if in.Program.StructModule == nil {
+			in.Program.StructModule = map[string]string{}
+		}
+		in.Program.StructModule[sd.Name] = sd.Module
+		fns = append(fns, methodsInScope([]ast.StructDef{sd}, scope)...)
+	}
+	return fns
 }
 
 // flattenMethods makes the method functions of structs an instantiation built,
 // the way FlattenStructMethods makes the program's.
 func flattenMethods(structs []ast.StructDef) []ast.Function {
-	if len(structs) == 0 {
-		return nil
+	var fns []ast.Function
+	for _, sd := range structs {
+		// Flattened as its own module, which FlattenStructMethods would
+		// otherwise pass over as another module's instance.
+		tmp := &ast.Program{Structs: []ast.StructDef{sd}, Module: sd.Module}
+		FlattenStructMethods(tmp)
+		fns = append(fns, tmp.Functions...)
 	}
-	tmp := &ast.Program{Structs: structs}
-	FlattenStructMethods(tmp)
-	return tmp.Functions
+	return fns
 }
 
 func RenameCCollisions(program *ast.Program) {
@@ -1621,15 +1709,13 @@ func ProjectFiles(filename string, imports []ImportRef) []string {
 // mergeModuleGenerics adds a module's generic functions to the program's
 // templates under their flat names, keeping what an instantiation needs to read
 // the template as the module would have.
-func mergeModuleGenerics(program, modProgram *ast.Program, file *ast.ModuleGeneric) {
+func mergeModuleGenerics(program, modProgram *ast.Program, scope *ast.ModuleScope) {
 	for _, gd := range modProgram.GenericFuncs {
-		flat := file.Module + "_" + gd.Name
+		flat := scope.Module + "_" + gd.Name
 		if program.ModuleGenerics == nil {
 			program.ModuleGenerics = map[string]*ast.ModuleGeneric{}
 		}
-		mg := *file
-		mg.Decl = gd
-		program.ModuleGenerics[flat] = &mg
+		program.ModuleGenerics[flat] = &ast.ModuleGeneric{ModuleScope: scope, Decl: gd}
 		merged := gd
 		merged.Name = flat
 		program.GenericFuncs = append(program.GenericFuncs, merged)
@@ -1652,4 +1738,24 @@ func (in Instantiator) instantiateModuleFunc(name string, mg *ast.ModuleGeneric,
 		prefixCallsInStmt(stmt, mg.Module, visible)
 	}
 	return fn, structs, nil
+}
+
+// registerStructTemplates captures a module's generic structs, with the import
+// names and stdlib types an instance of one is read by.
+func registerStructTemplates(mod *Mod, tokens []token.Token, module, filePath string, ids map[string]string) {
+	decls := parser.CaptureGenericStructs(tokens, module)
+	if len(decls) == 0 {
+		return
+	}
+
+	refs := ExtractImports(tokens)
+	aliases, _ := fileAliases(mod, refs, filepath.Dir(filePath), filePath, ids)
+	paths := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		paths = append(paths, ref.Path)
+	}
+	stdTypes := stdlib.ModuleTypesForImports(paths)
+	for _, decl := range decls {
+		parser.RegisterModuleStructTemplate(decl, aliases, stdTypes)
+	}
 }

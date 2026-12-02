@@ -1,0 +1,42 @@
+import "modules/guarding/route"
+import "modules/guarding/admin"
+
+struct Ctx {
+    user: string
+}
+
+fn session(who: string): Ctx? {
+    if (who == "") {
+        return null
+    }
+
+    return Ctx { user: who }
+}
+
+fn hello(who: string, c: Ctx): string {
+    return "hi " + c.user
+}
+
+fn main(): void {
+    // Another module's generic struct, named here; its methods read that
+    // module's constant, helper and imports.
+    let g: route.Guarded<Ctx> = route.guard(session)
+    g.get("/me", hello)
+    g.get("/orders", hello)
+    assert(g.names[1] == "/api/orders")
+    assert(g.count() == "2")
+    assert(g.call("ada", hello) == "hi ada")
+    assert(g.call("", hello) == "refused")
+
+    // Built while route.box is checked, with methods all the same.
+    assert(route.box(42).count() == "0")
+
+    // One instance built here, in admin and in route itself keeps one
+    // definition.
+    let a: route.Guarded<admin.Ctx> = admin.routes()
+    assert(a.names[0] == "/api/admin")
+    let mine: route.Guarded<int> = route.box(3)
+    assert(mine.count() == "0")
+    assert(admin.ints() == "0")
+    assert(route.selfUse() == "1")
+}

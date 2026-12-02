@@ -418,6 +418,12 @@ type Program struct {
 	// needs beyond its template, keyed by the flat name it is merged under in
 	// GenericFuncs (`route_guard`).
 	ModuleGenerics map[string]*ModuleGeneric
+	// ModuleScopes holds each user module's scope, for the methods of a generic
+	// struct of one module instantiated in another file.
+	ModuleScopes map[string]*ModuleScope
+	// Module is the user module this program is, while one is being resolved;
+	// empty for the main program.
+	Module string
 	// Externals are the C modules this compilation declares. They are carried on
 	// the program rather than registered in the stdlib registry, which is a
 	// package global populated at init and never reset: the language server is
@@ -472,13 +478,11 @@ type ExternalFunc struct {
 
 // GenericDecl is a generic declaration held as tokens, with the names of its
 // type parameters and the identifier it declares.
-// ModuleGeneric is a user module's generic function as that module saw it: the
-// template under its own name, and the names its file used, so an
-// instantiation reads the module's imports and reaches its functions exactly as
-// the module's ordinary functions do.
-type ModuleGeneric struct {
+// ModuleScope is how a user module's file names things, which code read
+// outside that file — an instantiation of one of its templates — has to be
+// read by, so its imports and its own functions mean what they mean there.
+type ModuleScope struct {
 	Module string
-	Decl   GenericDecl
 	// Aliases is the file's import names, as the parser resolves types by.
 	Aliases map[string]string
 	// Renames is what the module's calls are renamed by (imports and external
@@ -490,6 +494,13 @@ type ModuleGeneric struct {
 	StdTypes []string
 }
 
+// ModuleGeneric is a user module's generic function: the template under its
+// own name, and the scope it is read in.
+type ModuleGeneric struct {
+	*ModuleScope
+	Decl GenericDecl
+}
+
 type GenericDecl struct {
 	Pos        Pos
 	Name       string
@@ -497,7 +508,8 @@ type GenericDecl struct {
 	Tokens     []TokenLike
 	// Module is the user module the declaration was read from, so an
 	// instantiation registers where the template did.
-	Module string
+	Module    string
+	IsPrivate bool
 	// Params and ReturnType are the signature with its type parameters left
 	// standing, parsed once at capture. Inference needs it: a call site knows
 	// the argument types and has to learn which parameter each one binds.

@@ -270,7 +270,7 @@ fn main(): void {}
 	if _, errs := p.Parse(); len(errs) > 0 {
 		t.Fatal(errs[0])
 	}
-	in := Instantiator{Parser: p, Aliases: map[string]string{"l": "lib"}}
+	in := Instantiator{Parser: p, Program: &ast.Program{ModuleAliases: map[string]string{"l": "lib"}}}
 	fn, _, _, err := in.InstantiateFunc("pick", []ast.Type{ast.TypeInt})
 	if err != nil {
 		t.Fatal(err)

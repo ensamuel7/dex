@@ -630,7 +630,8 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         pthread_cond_init(&pool->available, NULL);
         strncpy(pool->dsn, dsn, sizeof(pool->dsn) - 1);
         pool->dsn[sizeof(pool->dsn) - 1] = '\0';
-        int want = dex_db_pool_size();
+        // A connection only one thread uses at a time needs only one server connection.
+        int want = single_threaded ? 1 : dex_db_pool_size();
         for (int i = 0; i < want; i++) {
             PGconn* pg = PQconnectdb(dsn);
             if (PQstatus(pg) != CONNECTION_OK) {

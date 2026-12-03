@@ -417,6 +417,9 @@ type Program struct {
 	// TypeAliases names the aliases this file declares, for an editor; the
 	// types they stand for are parsed in place where they are used.
 	TypeAliases []string
+	// TypeModules names the modules a type annotation names, json in json.Value.
+	// Types are resolved while parsing, so lint finds these imports used here.
+	TypeModules map[string]bool
 	// ModuleGenerics holds what instantiating a user module's generic function
 	// needs beyond its template, keyed by the flat name it is merged under in
 	// GenericFuncs (`route_guard`).

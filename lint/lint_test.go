@@ -608,6 +608,56 @@ fn main(): void {
 `)
 }
 
+func TestImportUsedOnlyInATypeIsNotReported(t *testing.T) {
+	assertRules(t, `
+import "json"
+
+struct Event {
+    data: json.Value
+}
+
+fn main(): void {
+    assert(true)
+}
+`)
+}
+
+func TestImportUsedOnlyInAGenericIsNotReported(t *testing.T) {
+	assertRules(t, `
+import "reflect"
+
+struct Point {
+    x: int
+}
+
+private fn none(): int {
+    return 0
+}
+
+fn count<T>(sample: T): int {
+    return reflect.fieldCount(sample) + none()
+}
+
+fn main(): void {
+    assert(true)
+}
+`)
+}
+
+func TestUnusedImportBesideAGenericIsReported(t *testing.T) {
+	assertRules(t, `
+import "str"
+
+fn same<T>(v: T): T {
+    return v
+}
+
+fn main(): void {
+    assert(true)
+}
+`, RuleUnusedImport)
+}
+
 func TestAllowAnnotationSuppresses(t *testing.T) {
 	assertRules(t, `
 fn main(): void {

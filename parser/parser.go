@@ -23,6 +23,7 @@ type Parser struct {
 	interfaceNames map[string]bool
 	handleNames    map[string]ast.Type
 	moduleAliases  map[string]string
+	typeModules    map[string]bool
 	errors         []error
 	maxErrors      int
 	lastArgNames   []string // set by parseArgs when named arguments are used
@@ -268,8 +269,42 @@ func (p *Parser) AddEnumName(name string) {
 	p.enumNames[name] = true
 }
 
+// declareOwnTypes makes every type this file declares known before any is
+// parsed, so one can name another declared further down, as an enum's variant
+// names a struct below it. The resolver does this for a module it reads; this
+// does it for a file parsed on its own, as an editor and dex lint read one.
+func (p *Parser) declareOwnTypes() {
+	for i := 0; i+1 < len(p.tokens); i++ {
+		if p.tokens[i+1].Kind != token.TokenIdent {
+			continue
+		}
+		flat := ast.QualifiedStructName(p.module, p.tokens[i+1].Value)
+		switch p.tokens[i].Kind {
+		case token.TokenStruct:
+			if i+2 < len(p.tokens) && p.tokens[i+2].Kind == token.TokenLt {
+				continue
+			}
+			p.structNames[flat] = true
+			if _, ok := ast.LookupStructType(flat); !ok {
+				ast.RegisterStructType(ast.StructDef{Name: flat, Module: p.module})
+			}
+		case token.TokenEnum:
+			p.enumNames[flat] = true
+			if _, ok := ast.LookupEnumType(flat); !ok {
+				ast.RegisterEnumType(ast.EnumDef{Name: flat, Module: p.module})
+			}
+		case token.TokenInterface:
+			p.interfaceNames[flat] = true
+			if _, ok := ast.LookupInterfaceType(flat); !ok {
+				ast.RegisterInterfaceType(ast.InterfaceDef{Name: flat, Module: p.module})
+			}
+		}
+	}
+}
+
 func (p *Parser) Parse() (program *ast.Program, errs []error) {
-	program = &ast.Program{}
+	p.typeModules = map[string]bool{}
+	program = &ast.Program{TypeModules: p.typeModules}
 
 	// Recover from maxParseErrors sentinel panic
 	defer func() {
@@ -282,6 +317,7 @@ func (p *Parser) Parse() (program *ast.Program, errs []error) {
 	}()
 
 	p.scanAliases()
+	p.declareOwnTypes()
 
 	// Parse import declarations
 	for p.check(token.TokenImport) {
@@ -1173,6 +1209,9 @@ func (p *Parser) parseType() (ast.Type, error) {
 		} else if p.pos+2 < len(p.tokens) && p.tokens[p.pos+1].Kind == token.TokenDot && p.tokens[p.pos+2].Kind == token.TokenIdent {
 			// Module-qualified type: module.TypeName (e.g. http.HttpRequest, ws.Conn)
 			qualifiedName := p.tokens[p.pos+2].Value
+			if p.typeModules != nil {
+				p.typeModules[name] = true
+			}
 			// json.Value is a built-in heap type rather than a module struct, so
 			// it is resolved here rather than through the struct registry.
 			if name == "json" && qualifiedName == "Value" {

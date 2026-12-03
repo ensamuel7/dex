@@ -1161,6 +1161,7 @@ func resetTypeRegistries() {
 	ast.ResetFuncTypes()
 	ast.ResetMapTypes()
 	ast.ResetEnumTypes()
+	ast.ResetInterfaceTypes()
 	ast.ResetHandleTypes()
 	parser.ResetModuleTemplates()
 	stdlib.RegisterAllModuleTypes()

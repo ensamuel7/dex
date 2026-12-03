@@ -2521,3 +2521,20 @@ func TestParenthesisedReceiver(t *testing.T) {
 		t.Fatalf("Recv = %T, want *ast.BinaryExpr", call.Recv)
 	}
 }
+
+func TestTypeNamedBeforeItsDeclaration(t *testing.T) {
+	parse(t, `
+enum Node {
+    Leaf(int)
+    Sub(Select)
+}
+
+struct Holder {
+    inner: Select
+}
+
+struct Select {
+    n: int
+}
+`)
+}

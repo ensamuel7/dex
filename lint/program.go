@@ -8,6 +8,7 @@ import (
 	"github.com/ensamuel7/dex/ast"
 	"github.com/ensamuel7/dex/resolve"
 	"github.com/ensamuel7/dex/stdlib"
+	"github.com/ensamuel7/dex/token"
 )
 
 // Whole-program questions: which names are referenced anywhere, which imports
@@ -48,6 +49,35 @@ func (l *linter) idents() map[string]bool {
 	}
 	l.identCache = names
 	return names
+}
+
+// genericIdents returns every name written in a generic declaration. A
+// template is kept as tokens and parsed only where it is instantiated, so in a
+// file read on its own, or one whose generics nothing instantiates, the calls
+// and modules in their bodies would otherwise read as unused.
+func (l *linter) genericIdents() map[string]bool {
+	names := map[string]bool{}
+	for _, decls := range [][]ast.GenericDecl{l.program.GenericFuncs, l.program.GenericStructs} {
+		for i := range decls {
+			for _, tok := range decls[i].Tokens {
+				if tok.Kind == int(token.TokenIdent) {
+					names[tok.Value] = true
+				}
+			}
+		}
+	}
+	return names
+}
+
+// bareName is a function's name as its own file writes it, without the module
+// prefix it was merged under: validator_none is none.
+func (l *linter) bareName(flat string) string {
+	for _, module := range l.program.UserModules {
+		if rest, ok := strings.CutPrefix(flat, module+"_"); ok {
+			return rest
+		}
+	}
+	return flat
 }
 
 // visitDefaults visits a function's parameter defaults. A default is not in the
@@ -174,6 +204,7 @@ func (l *linter) checkPrivateFunctions() {
 	called := l.calls()
 	idents := l.idents()
 	methods := l.methodNames()
+	generic := l.genericIdents()
 
 	for i := range l.program.Functions {
 		fn := &l.program.Functions[i]
@@ -183,7 +214,7 @@ func (l *linter) checkPrivateFunctions() {
 		case methods[fn.Name]:
 			// A private method: reached through a receiver, not by name.
 			continue
-		case called[fn.Name] || idents[fn.Name]:
+		case called[fn.Name] || idents[fn.Name] || generic[l.bareName(fn.Name)]:
 			continue
 		case allows(fn.Annotations, RuleUnusedFunc):
 			continue
@@ -223,12 +254,13 @@ func (l *linter) checkImports() {
 		resolve.VisitExpr(l.program.GlobalLets[i].Value, collect)
 	}
 
+	generic := l.genericIdents()
 	for _, imp := range l.program.Imports {
 		name := imp.Alias
 		if name == "" {
 			name = filepath.Base(imp.Path)
 		}
-		if used[name] {
+		if used[name] || l.program.TypeModules[name] || generic[name] {
 			continue
 		}
 		if mod := stdlib.Lookup(imp.Path); mod == nil || len(mod.Types) > 0 {

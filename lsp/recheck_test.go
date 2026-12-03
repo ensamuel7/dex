@@ -99,3 +99,36 @@ func TestClientResponseIsNotAnswered(t *testing.T) {
 		t.Fatalf("replied to a response: %s", buf.String())
 	}
 }
+
+func TestInterfaceFromAModuleChecksOnEveryOpen(t *testing.T) {
+	dir := t.TempDir()
+	modPath := filepath.Join(dir, "hub.dx")
+	mainPath := filepath.Join(dir, "main.dx")
+	modSrc := "struct Conn {\n    id: int\n}\n\ninterface App {\n    fn closed(c: Conn): void\n}\n\nfn serve(a: App): void {\n    a.closed(Conn { id: 1 })\n}\n"
+	mainSrc := "import \"http\"\nimport \"hub\"\n\nstruct Mine {\n    fn closed(c: hub.Conn): void {\n        assert(c.id == 1)\n    }\n}\n\nfn main(): void {\n    hub.serve(Mine {})\n}\n"
+	if err := os.WriteFile(modPath, []byte(modSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mainPath, []byte(mainSrc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	buf := &bytes.Buffer{}
+	s := &Server{
+		documents:    map[string]string{},
+		lastDiags:    map[string][]Diagnostic{},
+		writer:       buf,
+		logger:       log.New(io.Discard, "", 0),
+		importedURIs: map[string][]string{},
+	}
+	mainURI := pathToURI(mainPath)
+	for i := 0; i < 3; i++ {
+		buf.Reset()
+		params, _ := json.Marshal(map[string]interface{}{"textDocument": map[string]string{"uri": mainURI, "text": mainSrc}})
+		s.handleMessage(&jsonrpcMessage{Method: "textDocument/didOpen", Params: params})
+		for _, uri := range []string{mainURI, pathToURI(modPath)} {
+			if diags, _ := lastDiagnosticsFor(buf.String(), uri); len(diags) != 0 {
+				t.Fatalf("open %d: diagnostics for %s: %v", i+1, uri, diags)
+			}
+		}
+	}
+}

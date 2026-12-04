@@ -1,0 +1,74 @@
+import "db"
+import "os"
+import "fmt"
+
+fn check(ok: bool, what: string): void {
+    if (!ok) {
+        fmt.println("FAIL " + what + " (errorCode " + db.errorCode() + ")")
+        os.exit(1)
+    }
+}
+
+fn count(c: int, sql: string): long {
+    let r: int = db.query(c, sql)
+    let n: long = -1
+    if (db.next(r)) {
+        n = db.col(r, 0)
+    }
+
+    db.free(r)
+    return n
+}
+
+fn main(): void {
+    let c: int = db.openSingleThreaded("postgres", os.env("DATABASE_URL"))
+    check(c >= 0, "open")
+    db.exec(c, "DROP TABLE IF EXISTS dex_prep")
+    check(db.exec(c, "CREATE TABLE dex_prep (id bigint PRIMARY KEY, name text NOT NULL)") >= 0, "create")
+    db.exec(c, "INSERT INTO dex_prep VALUES (1, 'ada'), (2, 'grace')")
+
+    // The same statement prepared and finalized again and again is prepared on the server once.
+    for (let i: int = 0; i < 50; i++) {
+        let st: int = db.prepare(c, "SELECT name FROM dex_prep WHERE id = $1")
+        check(st >= 0, "prepare")
+        db.bindLong(st, 1, 2)
+        check(db.step(st), "a row")
+        let name: string = db.col(st, 0)
+        check(name == "grace", "its value")
+        db.finalize(st)
+    }
+
+    let held: long = count(c, "SELECT count(*) FROM pg_prepared_statements WHERE statement LIKE '%FROM dex_prep WHERE id%'")
+    check(held == 1, "one server-side statement, not one per prepare (" + held + ")")
+
+    // A change to what the statement returns makes Postgres refuse the cached plan; it is prepared again.
+    db.exec(c, "ALTER TABLE dex_prep ALTER COLUMN name TYPE varchar(100)")
+    let again: int = db.prepare(c, "SELECT name FROM dex_prep WHERE id = $1")
+    db.bindLong(again, 1, 1)
+    check(db.step(again), "a row after the table changed")
+    let first: string = db.col(again, 0)
+    check(first == "ada", "the value after the table changed")
+    db.finalize(again)
+
+    // Inside a transaction the cache stands aside and the statement is prepared by name.
+    db.exec(c, "BEGIN")
+    let inTx: int = db.prepare(c, "UPDATE dex_prep SET name = $2 WHERE id = $1")
+    db.bindLong(inTx, 1, 1)
+    db.bindStr(inTx, 2, "lovelace")
+    db.step(inTx)
+    check(db.affected(inTx) == 1, "update inside a transaction")
+    db.finalize(inTx)
+    db.exec(c, "ROLLBACK")
+    let kept: int = db.prepare(c, "SELECT name FROM dex_prep WHERE id = $1")
+    db.bindLong(kept, 1, 1)
+    check(db.step(kept), "row after rollback")
+    let name: string = db.col(kept, 0)
+    check(name == "ada", "the rollback undid the update")
+    db.finalize(kept)
+
+    let bad: int = db.prepare(c, "SELECT nope FROM dex_prep")
+    check(bad < 0, "a bad statement fails to prepare")
+    check(db.errorCode() == "42703", "with its error code")
+    db.exec(c, "DROP TABLE dex_prep")
+    fmt.println("ok")
+}

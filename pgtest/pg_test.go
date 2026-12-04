@@ -47,6 +47,24 @@ func TestPostgresStatementCache(t *testing.T) {
 	run(t, "pgcache", "DATABASE_URL="+dsn, "DB_POOL_SIZE=1", "DB_STATEMENT_CACHE=0")
 }
 
+// Prepared statements share the connection's statement cache: one prepared
+// on the server per connection, however often it is prepared and finalized.
+func TestPostgresPreparedStatements(t *testing.T) {
+	dsn := os.Getenv("DEX_TEST_POSTGRES")
+	if dsn == "" {
+		t.Skip("set DEX_TEST_POSTGRES to a database this test may create tables in")
+	}
+	run(t, "pgprep", "DATABASE_URL="+dsn)
+}
+
+func TestMySQL(t *testing.T) {
+	dsn := os.Getenv("DEX_TEST_MYSQL")
+	if dsn == "" {
+		t.Skip("set DEX_TEST_MYSQL to a database this test may create tables in, as host=... port=... dbname=... user=... password=...")
+	}
+	run(t, "mysql", "MYSQL_DSN="+dsn)
+}
+
 func TestBcrypt(t *testing.T) {
 	if exec.Command("pkg-config", "--exists", "libxcrypt").Run() != nil {
 		t.Skip("bcrypt needs libxcrypt")

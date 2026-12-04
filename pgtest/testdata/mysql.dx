@@ -1,0 +1,95 @@
+import "db"
+import "os"
+import "fmt"
+
+struct Person {
+    id: long
+    name: string
+    score: double
+    bio: string
+}
+
+fn check(ok: bool, what: string): void {
+    if (!ok) {
+        fmt.println("FAIL " + what)
+        os.exit(1)
+    }
+}
+
+fn main(): void {
+    let c: int = db.openSingleThreaded("mysql", os.env("MYSQL_DSN"))
+    check(c >= 0, "open")
+    db.exec(c, "DROP TABLE IF EXISTS dex_my")
+    check(db.exec(c, "CREATE TABLE dex_my (id BIGINT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255) UNIQUE NOT NULL, score DOUBLE NOT NULL, bio TEXT)") >= 0, "create")
+
+    let ins: int = db.prepare(c, "INSERT INTO dex_my (name, score, bio) VALUES (?, ?, ?)")
+    check(ins >= 0, "prepare insert")
+    db.bindStr(ins, 1, "ada")
+    db.bindDouble(ins, 2, 1.5)
+    db.bindNull(ins, 3)
+    db.step(ins)
+    check(db.affected(ins) == 1, "insert affects one row")
+
+    db.reset(ins)
+    db.bindStr(ins, 1, "ada")
+    db.bindDouble(ins, 2, 2.0)
+    db.bindStr(ins, 3, "dup")
+    db.step(ins)
+    check(db.affected(ins) == 0, "duplicate insert affects nothing")
+
+    // Wider than any first guess at a column's buffer.
+    let wide: string = ""
+    for (let i: int = 0; i < 500; i++) {
+        wide = wide + "x"
+    }
+
+    db.reset(ins)
+    db.bindStr(ins, 1, "grace")
+    db.bindDouble(ins, 2, 9.25)
+    db.bindStr(ins, 3, wide)
+    db.step(ins)
+    check(db.affected(ins) == 1, "insert after a failure")
+    db.finalize(ins)
+
+    let id: int = db.query(c, "SELECT LAST_INSERT_ID()")
+    check(db.next(id), "last insert id")
+    let last: long = db.col(id, 0)
+    check(last == 3, "the id after a skipped one")
+    db.free(id)
+
+    let sel: int = db.prepare(c, "SELECT id, name, score, bio FROM dex_my WHERE id >= ? ORDER BY id LIMIT ?")
+    db.bindLong(sel, 1, 1)
+    db.bindLong(sel, 2, 10)
+    check(db.step(sel), "first row")
+    let firstId: long = db.col(sel, 0)
+    let firstName: string = db.col(sel, 1)
+    let firstScore: double = db.col(sel, 2)
+    check(firstId == 1 && firstName == "ada" && firstScore == 1.5, "first row's values")
+    check(db.isNull(sel, 3), "NULL column")
+    check(!db.isNull(sel, 1), "set column")
+    check(db.step(sel), "second row")
+    let bio: string = db.col(sel, 3)
+    check(bio == wide, "a long value arrives whole")
+    check(!db.step(sel), "two rows")
+    check(!db.step(sel), "stepping past the end stays false")
+
+    db.reset(sel)
+    db.bindLong(sel, 1, 3)
+    db.bindLong(sel, 2, 1)
+    check(db.step(sel), "the statement runs again with new values")
+    let p: Person = Person {}
+    db.fill(p, sel)
+    check(p.id == 3 && p.name == "grace" && p.score == 9.25 && p.bio == wide, "fill")
+    db.finalize(sel)
+
+    let upd: int = db.prepare(c, "UPDATE dex_my SET score = score + ? WHERE name = ?")
+    db.bindInt(upd, 1, 1)
+    db.bindStr(upd, 2, "grace")
+    db.step(upd)
+    check(db.affected(upd) == 1, "update affects one row")
+    db.finalize(upd)
+
+    check(db.prepare(c, "SELECT nope FROM dex_my") < 0, "a bad statement fails to prepare")
+    db.exec(c, "DROP TABLE dex_my")
+    fmt.println("ok")
+}

@@ -13,6 +13,7 @@
 #endif
 #ifdef DEX_HAS_MYSQL
 #include <mysql/mysql.h>
+#include <stdbool.h>
 #endif
 #ifdef DEX_HAS_MONGO
 #include <mongoc/mongoc.h>
@@ -41,6 +42,23 @@
 #define DEX_DB_DRIVER_POSTGRES 2
 #define DEX_DB_DRIVER_MYSQL 3
 #define DEX_DB_DRIVER_MONGO 4
+
+#ifdef DEX_HAS_MYSQL
+// MySQL 8 made MYSQL_BIND's flags bool; MariaDB and older MySQL keep my_bool.
+#if defined(MARIADB_BASE_VERSION) || !defined(MYSQL_VERSION_ID) || MYSQL_VERSION_ID < 80000
+typedef my_bool dex_my_bool;
+#else
+typedef bool dex_my_bool;
+#endif
+
+typedef struct DexDbMyParam {
+    int type;                        // 0 unbound or null, 1 integer, 2 double, 3 text
+    long long i;
+    double d;
+    char* s;
+    unsigned long len;
+} DexDbMyParam;
+#endif
 
 #ifdef DEX_HAS_POSTGRES
 typedef struct {
@@ -125,6 +143,10 @@ typedef struct {
     // replaced underneath it and it has to be prepared again.
     unsigned int prepared_gen[DEX_DB_POOL_SIZE];
     char* pg_sql;
+    // Run through the entry's statement cache (dex_db_pg_exec_cached) rather
+    // than prepared under its own name; pg_stmt_name is then given only if a
+    // step has to fall back, inside a transaction or for db.send.
+    int pg_cached;
     char pg_stmt_name[48];
     int pg_param_count;
     int pg_param_cap;
@@ -136,6 +158,21 @@ typedef struct {
 #endif
 #ifdef DEX_HAS_MYSQL
     MYSQL_STMT* mysql_stmt;
+    // Bound values, kept until the statement runs on its first step.
+    struct DexDbMyParam* my_params;
+    int my_param_cap;
+    // Every result column is fetched as text into its own buffer, and
+    // my_row points at them, so a statement's row reads like a query's.
+    MYSQL_BIND* my_binds;
+    char** my_bufs;
+    unsigned long* my_sizes;
+    unsigned long* my_lengths;
+    dex_my_bool* my_nulls;
+    char** my_row;
+    int my_cols;
+    int my_executed;
+    int my_done;
+    long my_affected;
 #endif
 } DexDbStmt;
 
@@ -223,6 +260,9 @@ static DexDbRow dex_db_row(int handle) {
         // result's pg_row, which a reader indexes directly.
         row.pg_row = s->pg_current_row - 1;
 #endif
+#ifdef DEX_HAS_MYSQL
+        row.mysql_row = s->my_row;
+#endif
         return row;
     }
 
@@ -251,6 +291,17 @@ static DexDbRow dex_db_row(int handle) {
 // Names are never reused, even after a statement slot is recycled: a stale
 // prepared statement left on a connection must not collide with a new one.
 static unsigned int dex_db_stmt_seq = 0;
+
+#ifdef DEX_HAS_POSTGRES
+// Gives a statement its own server-side name, once.
+static void dex_db_pg_name_stmt(DexDbStmt* s) {
+    if (s->pg_stmt_name[0]) return;
+    pthread_mutex_lock(&dex_db_mutex);
+    unsigned int seq = ++dex_db_stmt_seq;
+    pthread_mutex_unlock(&dex_db_mutex);
+    snprintf(s->pg_stmt_name, sizeof(s->pg_stmt_name), "dex_ps_%u", seq);
+}
+#endif
 
 // Bring one pool entry back to a usable state. The caller holds the entry
 // (in_use is set) but must NOT hold the pool lock: reconnecting blocks, and
@@ -458,6 +509,47 @@ static void dex_db_cache_free(DexDbPool* pool) {
         free(pool->cache[i]);
         pool->cache[i] = NULL;
     }
+}
+
+// Prepares sql into the held entry's cache unless it is there already. NULL on
+// success; otherwise the failed result, for the caller to report and clear.
+static PGresult* dex_db_pg_cache_prepare(DexDbPool* pool, int entry, const char* sql) {
+    PGconn* pg = pool->connections[entry];
+    DexDbStmtCache* c = pool->cache[entry];
+    if (!c) {
+        c = (DexDbStmtCache*)calloc(1, sizeof(DexDbStmtCache));
+        if (!c) return NULL;
+        c->generation = pool->generation[entry];
+        pool->cache[entry] = c;
+    }
+    if (c->generation != pool->generation[entry]) {
+        dex_db_cache_clear(c);
+        c->generation = pool->generation[entry];
+    }
+
+    unsigned long long h = dex_db_sql_hash(sql);
+    for (int i = 0; i < c->used; i++) {
+        if (c->items[i].sql && c->items[i].hash == h && strcmp(c->items[i].sql, sql) == 0) return NULL;
+    }
+
+    DexDbCached* it = NULL;
+    for (int i = 0; i < c->used; i++) {
+        if (!c->items[i].sql) { it = &c->items[i]; break; }
+    }
+    if (!it && c->used < DEX_DB_STMT_CACHE) it = &c->items[c->used++];
+    if (!it) {
+        it = &c->items[c->evict];
+        c->evict = (c->evict + 1) % DEX_DB_STMT_CACHE;
+        dex_db_cache_drop(pg, it, 1);
+    }
+
+    snprintf(it->name, sizeof(it->name), "dex_qc_%u", __atomic_add_fetch(&dex_db_cached_seq, 1, __ATOMIC_RELAXED));
+    PGresult* pr = PQprepare(pg, it->name, sql, 0, NULL);
+    if (PQresultStatus(pr) != PGRES_COMMAND_OK) return pr;
+    PQclear(pr);
+    it->hash = h;
+    it->sql = dex_xstrdup(sql);
+    return NULL;
 }
 
 // Runs sql on the held entry through its cached statement. NULL means the
@@ -1435,15 +1527,25 @@ int dex_db_prepare(int conn, const char* sql) {
             return -1;
         }
 
-        pthread_mutex_lock(&dex_db_mutex);
-        unsigned int seq = ++dex_db_stmt_seq;
-        pthread_mutex_unlock(&dex_db_mutex);
-        snprintf(dex_db_stmts[slot].pg_stmt_name, sizeof(dex_db_stmts[slot].pg_stmt_name),
-                 "dex_ps_%u", seq);
-
-        PGresult* res = PQprepare(pool->connections[entry], dex_db_stmts[slot].pg_stmt_name, sql, 0, NULL);
-        dex_db_pg_note(res, PQresultStatus(res) == PGRES_COMMAND_OK);
-        if (PQresultStatus(res) != PGRES_COMMAND_OK) {
+        // A statement the entry's cache can hold is prepared once per
+        // connection and kept, so running it again costs one round trip, not
+        // a prepare, an execute and a DEALLOCATE.
+        int cached = dex_db_stmt_cache_on() && dex_db_cacheable(sql) &&
+                     PQtransactionStatus(pool->connections[entry]) == PQTRANS_IDLE;
+        PGresult* res = NULL;
+        if (cached) {
+            res = dex_db_pg_cache_prepare(pool, entry, sql);
+            dex_db_pg_note(res, res == NULL);
+        } else {
+            dex_db_pg_name_stmt(&dex_db_stmts[slot]);
+            res = PQprepare(pool->connections[entry], dex_db_stmts[slot].pg_stmt_name, sql, 0, NULL);
+            dex_db_pg_note(res, PQresultStatus(res) == PGRES_COMMAND_OK);
+            if (PQresultStatus(res) == PGRES_COMMAND_OK) {
+                PQclear(res);
+                res = NULL;
+            }
+        }
+        if (res) {
             fprintf(stderr, "db.prepare error: %s", PQerrorMessage(pool->connections[entry]));
             PQclear(res);
             dex_db_pool_release(pool, entry);
@@ -1452,15 +1554,15 @@ int dex_db_prepare(int conn, const char* sql) {
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
-        PQclear(res);
         unsigned int prepared_at = pool->generation[entry];
         dex_db_pool_release(pool, entry);
 
         pthread_mutex_lock(&dex_db_mutex);
         dex_db_stmts[slot].driver = DEX_DB_DRIVER_POSTGRES;
         dex_db_stmts[slot].conn_slot = conn;
+        dex_db_stmts[slot].pg_cached = cached;
         memset(dex_db_stmts[slot].prepared_gen, 0, sizeof(dex_db_stmts[slot].prepared_gen));
-        dex_db_stmts[slot].prepared_gen[entry] = prepared_at;
+        if (!cached) dex_db_stmts[slot].prepared_gen[entry] = prepared_at;
         dex_db_stmts[slot].pg_sql = dex_xstrdup(sql);
         dex_db_stmts[slot].pg_param_count = 0;
         dex_db_stmts[slot].pg_param_cap = 8;
@@ -1524,6 +1626,164 @@ static int dex_db_pg_param_slot(DexDbStmt* s, int idx) {
 }
 #endif
 
+#ifdef DEX_HAS_MYSQL
+static DexDbMyParam* dex_db_my_param(DexDbStmt* s, int idx) {
+    if (idx < 1 || idx > 65535) return NULL;
+    if (idx > s->my_param_cap) {
+        int cap = s->my_param_cap ? s->my_param_cap : 8;
+        while (idx > cap) cap *= 2;
+        s->my_params = (DexDbMyParam*)dex_xrealloc(s->my_params, cap * sizeof(DexDbMyParam));
+        memset(s->my_params + s->my_param_cap, 0, (cap - s->my_param_cap) * sizeof(DexDbMyParam));
+        s->my_param_cap = cap;
+    }
+    DexDbMyParam* p = &s->my_params[idx - 1];
+    free(p->s);
+    memset(p, 0, sizeof(*p));
+    return p;
+}
+
+static void dex_db_my_clear_params(DexDbStmt* s) {
+    for (int i = 0; i < s->my_param_cap; i++) {
+        free(s->my_params[i].s);
+        memset(&s->my_params[i], 0, sizeof(DexDbMyParam));
+    }
+}
+
+static void dex_db_my_clear_result(DexDbStmt* s) {
+    if (s->my_executed && s->mysql_stmt) mysql_stmt_free_result(s->mysql_stmt);
+    for (int i = 0; i < s->my_cols; i++) free(s->my_bufs[i]);
+    free(s->my_binds);
+    free(s->my_bufs);
+    free(s->my_sizes);
+    free(s->my_lengths);
+    free(s->my_nulls);
+    free(s->my_row);
+    s->my_binds = NULL;
+    s->my_bufs = NULL;
+    s->my_sizes = NULL;
+    s->my_lengths = NULL;
+    s->my_nulls = NULL;
+    s->my_row = NULL;
+    s->my_cols = 0;
+    s->my_executed = 0;
+    s->my_done = 0;
+    s->my_affected = 0;
+}
+
+// Runs the statement with its bound values and binds its result columns as
+// text. 0 when MySQL rejects it.
+static int dex_db_my_execute(DexDbStmt* s) {
+    MYSQL_STMT* stmt = s->mysql_stmt;
+    s->my_executed = 1;
+    s->my_done = 1;
+
+    unsigned long nparams = mysql_stmt_param_count(stmt);
+    MYSQL_BIND* pb = nparams ? (MYSQL_BIND*)dex_xcalloc(nparams, sizeof(MYSQL_BIND)) : NULL;
+    for (unsigned long i = 0; i < nparams; i++) {
+        DexDbMyParam* p = (int)i < s->my_param_cap ? &s->my_params[i] : NULL;
+        if (!p || p->type == 0) {
+            pb[i].buffer_type = MYSQL_TYPE_NULL;
+        } else if (p->type == 1) {
+            pb[i].buffer_type = MYSQL_TYPE_LONGLONG;
+            pb[i].buffer = &p->i;
+        } else if (p->type == 2) {
+            pb[i].buffer_type = MYSQL_TYPE_DOUBLE;
+            pb[i].buffer = &p->d;
+        } else {
+            pb[i].buffer_type = MYSQL_TYPE_STRING;
+            pb[i].buffer = p->s;
+            pb[i].buffer_length = p->len;
+            pb[i].length = &p->len;
+        }
+    }
+    if (nparams && mysql_stmt_bind_param(stmt, pb)) {
+        fprintf(stderr, "db.step error: %s\n", mysql_stmt_error(stmt));
+        free(pb);
+        return 0;
+    }
+
+    dex_my_bool update = 1;
+    mysql_stmt_attr_set(stmt, STMT_ATTR_UPDATE_MAX_LENGTH, &update);
+    if (mysql_stmt_execute(stmt)) {
+        fprintf(stderr, "db.step error: %s\n", mysql_stmt_error(stmt));
+        free(pb);
+        return 0;
+    }
+    free(pb);
+    s->my_affected = (long)mysql_stmt_affected_rows(stmt);
+
+    MYSQL_RES* meta = mysql_stmt_result_metadata(stmt);
+    if (!meta) return 1;
+    // Stored, so max_length gives each column's widest value for its buffer.
+    if (mysql_stmt_store_result(stmt)) {
+        fprintf(stderr, "db.step error: %s\n", mysql_stmt_error(stmt));
+        mysql_free_result(meta);
+        return 0;
+    }
+
+    int n = (int)mysql_num_fields(meta);
+    MYSQL_FIELD* fields = mysql_fetch_fields(meta);
+    s->my_cols = n;
+    s->my_binds = (MYSQL_BIND*)dex_xcalloc(n, sizeof(MYSQL_BIND));
+    s->my_bufs = (char**)dex_xcalloc(n, sizeof(char*));
+    s->my_sizes = (unsigned long*)dex_xcalloc(n, sizeof(unsigned long));
+    s->my_lengths = (unsigned long*)dex_xcalloc(n, sizeof(unsigned long));
+    s->my_nulls = (dex_my_bool*)dex_xcalloc(n, sizeof(dex_my_bool));
+    s->my_row = (char**)dex_xcalloc(n, sizeof(char*));
+    for (int i = 0; i < n; i++) {
+        unsigned long size = fields[i].max_length + 1;
+        if (size < 64) size = 64;
+        s->my_sizes[i] = size;
+        s->my_bufs[i] = (char*)dex_xmalloc(size);
+        s->my_binds[i].buffer_type = MYSQL_TYPE_STRING;
+        s->my_binds[i].buffer = s->my_bufs[i];
+        s->my_binds[i].buffer_length = size;
+        s->my_binds[i].length = &s->my_lengths[i];
+        s->my_binds[i].is_null = &s->my_nulls[i];
+    }
+    mysql_free_result(meta);
+    if (mysql_stmt_bind_result(stmt, s->my_binds)) {
+        fprintf(stderr, "db.step error: %s\n", mysql_stmt_error(stmt));
+        return 0;
+    }
+    s->my_done = 0;
+    return 1;
+}
+
+static _Bool dex_db_my_fetch(DexDbStmt* s) {
+    if (!s->my_executed && !dex_db_my_execute(s)) return 0;
+    if (s->my_done) return 0;
+    int rc = mysql_stmt_fetch(s->mysql_stmt);
+    if (rc != 0 && rc != MYSQL_DATA_TRUNCATED) {
+        s->my_done = 1;
+        return 0;
+    }
+    for (int i = 0; i < s->my_cols; i++) {
+        if (s->my_nulls[i]) {
+            s->my_row[i] = NULL;
+            continue;
+        }
+        // A value wider than its buffer is read again whole.
+        if (s->my_lengths[i] >= s->my_sizes[i]) {
+            s->my_sizes[i] = s->my_lengths[i] + 1;
+            s->my_bufs[i] = (char*)dex_xrealloc(s->my_bufs[i], s->my_sizes[i]);
+            MYSQL_BIND one;
+            memset(&one, 0, sizeof(one));
+            one.buffer_type = MYSQL_TYPE_STRING;
+            one.buffer = s->my_bufs[i];
+            one.buffer_length = s->my_sizes[i];
+            one.length = &s->my_lengths[i];
+            mysql_stmt_fetch_column(s->mysql_stmt, &one, i, 0);
+            s->my_binds[i].buffer = s->my_bufs[i];
+            s->my_binds[i].buffer_length = s->my_sizes[i];
+        }
+        s->my_bufs[i][s->my_lengths[i]] = '\0';
+        s->my_row[i] = s->my_bufs[i];
+    }
+    return 1;
+}
+#endif
+
 // ==========================================================================
 // dex_db_bind_int
 // ==========================================================================
@@ -1546,7 +1806,10 @@ void dex_db_bind_int(int stmt_id, int idx, int val) {
 #endif
 #ifdef DEX_HAS_MYSQL
     } else if (s->driver == DEX_DB_DRIVER_MYSQL) {
-        // MySQL bind handled at step time via MYSQL_BIND array
+        DexDbMyParam* p = dex_db_my_param(s, idx);
+        if (!p) return;
+        p->type = 1;
+        p->i = val;
 #endif
     }
 }
@@ -1575,6 +1838,13 @@ void dex_db_bind_long(int stmt_id, int idx, long val) {
         s->pg_param_values[pidx] = dex_xstrdup(buf);
         s->pg_param_lengths[pidx] = (int)strlen(buf);
 #endif
+#ifdef DEX_HAS_MYSQL
+    } else if (s->driver == DEX_DB_DRIVER_MYSQL) {
+        DexDbMyParam* p = dex_db_my_param(s, idx);
+        if (!p) return;
+        p->type = 1;
+        p->i = val;
+#endif
     }
 }
 
@@ -1598,6 +1868,13 @@ void dex_db_bind_double(int stmt_id, int idx, double val) {
         s->pg_param_values[pidx] = dex_xstrdup(buf);
         s->pg_param_lengths[pidx] = (int)strlen(buf);
 #endif
+#ifdef DEX_HAS_MYSQL
+    } else if (s->driver == DEX_DB_DRIVER_MYSQL) {
+        DexDbMyParam* p = dex_db_my_param(s, idx);
+        if (!p) return;
+        p->type = 2;
+        p->d = val;
+#endif
     }
 }
 
@@ -1619,6 +1896,14 @@ void dex_db_bind_str(int stmt_id, int idx, const char* val) {
         s->pg_param_values[pidx] = dex_xstrdup(val);
         s->pg_param_lengths[pidx] = (int)strlen(val);
 #endif
+#ifdef DEX_HAS_MYSQL
+    } else if (s->driver == DEX_DB_DRIVER_MYSQL) {
+        DexDbMyParam* p = dex_db_my_param(s, idx);
+        if (!p) return;
+        p->type = 3;
+        p->s = dex_xstrdup(val ? val : "");
+        p->len = (unsigned long)strlen(p->s);
+#endif
     }
 }
 
@@ -1636,6 +1921,10 @@ void dex_db_bind_null(int stmt_id, int idx) {
         free(s->pg_param_values[pidx]);
         s->pg_param_values[pidx] = NULL;
         s->pg_param_lengths[pidx] = 0;
+#endif
+#ifdef DEX_HAS_MYSQL
+    } else if (s->driver == DEX_DB_DRIVER_MYSQL) {
+        dex_db_my_param(s, idx);
 #endif
     }
 }
@@ -1666,7 +1955,33 @@ _Bool dex_db_step(int stmt_id) {
             int entry = dex_db_pool_acquire(pool);
             if (entry < 0) { dex_db_pg_note(NULL, 0); return 0; }
 
-            for (int attempt = 0; attempt < 2; attempt++) {
+            int ran = 0;
+            if (s->pg_cached) {
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    PGresult* res = dex_db_pg_exec_cached(pool, entry, s->pg_sql, s->pg_param_count,
+                        (const char**)s->pg_param_values);
+                    // NULL: the entry is inside a transaction, where the cache
+                    // stands aside; the statement is prepared by name below.
+                    if (!res) break;
+                    ran = 1;
+                    ExecStatusType st = PQresultStatus(res);
+                    dex_db_pg_note(res, st == PGRES_TUPLES_OK || st == PGRES_COMMAND_OK);
+                    if (st == PGRES_TUPLES_OK || st == PGRES_COMMAND_OK) {
+                        s->pg_result = res;
+                        break;
+                    }
+                    int broken = dex_db_pg_broken(pool->connections[entry]);
+                    if (!broken) {
+                        fprintf(stderr, "db.step error: %s", PQerrorMessage(pool->connections[entry]));
+                    }
+                    PQclear(res);
+                    if (!broken || attempt == 1) break;
+                    if (!dex_db_pg_revive(pool, entry)) break;
+                }
+                if (!ran) dex_db_pg_name_stmt(s);
+            }
+
+            for (int attempt = 0; attempt < 2 && !ran; attempt++) {
                 PGconn* pg = pool->connections[entry];
 
                 // This connection has either never carried the statement or has
@@ -1724,6 +2039,10 @@ _Bool dex_db_step(int stmt_id) {
         }
         return 0;
 #endif
+#ifdef DEX_HAS_MYSQL
+    } else if (s->driver == DEX_DB_DRIVER_MYSQL) {
+        return dex_db_my_fetch(s);
+#endif
     }
     return 0;
 }
@@ -1751,6 +2070,10 @@ int dex_db_affected(int stmt_id) {
         if (!s->pg_result) return 0;
         const char* n = PQcmdTuples(s->pg_result);
         return (n && n[0] != '\0') ? dex_parse_int(n) : 0;
+#endif
+#ifdef DEX_HAS_MYSQL
+    } else if (s->driver == DEX_DB_DRIVER_MYSQL) {
+        return s->my_affected > 0 ? (int)s->my_affected : 0;
 #endif
     }
     return 0;
@@ -1916,6 +2239,7 @@ int dex_db_send(int stmt_id) {
         int entry = pool->pipe_entry;
         PGconn* pg = pool->connections[entry];
         int sent = 1;
+        dex_db_pg_name_stmt(s);
         if (s->prepared_gen[entry] != pool->generation[entry]) {
             sent = PQsendPrepare(pg, s->pg_stmt_name, s->pg_sql, 0, NULL) && PQpipelineSync(pg);
             if (sent) {
@@ -1976,6 +2300,12 @@ void dex_db_reset(int stmt_id) {
         }
         s->pg_param_count = 0;
 #endif
+#ifdef DEX_HAS_MYSQL
+    } else if (s->driver == DEX_DB_DRIVER_MYSQL) {
+        dex_db_my_clear_result(s);
+        if (s->mysql_stmt) mysql_stmt_reset(s->mysql_stmt);
+        dex_db_my_clear_params(s);
+#endif
     }
 }
 
@@ -2022,6 +2352,9 @@ void dex_db_finalize(int stmt_id) {
 #endif
 #ifdef DEX_HAS_MYSQL
     else if (s->driver == DEX_DB_DRIVER_MYSQL) {
+        dex_db_my_clear_result(s);
+        dex_db_my_clear_params(s);
+        free(s->my_params);
         if (s->mysql_stmt) mysql_stmt_close(s->mysql_stmt);
     }
 #endif

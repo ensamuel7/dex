@@ -103,10 +103,15 @@ fn bags(n: int): int {
 }
 
 // A closure that captures the previous one chains through its environment.
+// Only freeing the chain is under test: calling through it would recurse once
+// per link, which is the program's own recursion and overflows a worker's stack
+// under TSan, so only the first closure is called.
 fn closures(n: int): int {
-    let f: fn(int): int = fn(x: int): int {
+    let first: fn(int): int = fn(x: int): int {
         return x
     }
+
+    let f: fn(int): int = first
 
     for (let i: int = 0; i < n; i++) {
         let prev: fn(int): int = f
@@ -115,7 +120,7 @@ fn closures(n: int): int {
         }
     }
 
-    return f(7)
+    return first(7)
 }
 
 fn all(n: int): int {

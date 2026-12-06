@@ -1,0 +1,16 @@
+struct TaskResource {
+    id: long
+}
+
+struct Extra {
+    n: int
+}
+
+enum Kind {
+    Small
+    Large
+}
+
+struct Box<T> {
+    value: T
+}

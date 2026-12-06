@@ -1,0 +1,18 @@
+import "user" as "U"
+
+fn firstName(): string throws Exception {
+    return U.where("active", "1").first().name
+}
+
+fn describeAll(): string[] {
+    let describe = fn(n: string): string {
+        return U.where(n, "x").describe()
+    }
+
+    let out: string[] = []
+    foreach (["id", "name"] as n) {
+        out.push(describe(n))
+    }
+
+    return out
+}

@@ -938,6 +938,13 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 					return c.checkGenericCall(e)
 				}
 				if !ok {
+					forwarded, err := c.forwardCall(e)
+					if forwarded {
+						return c.checkExpr(e)
+					}
+					if err != nil {
+						return 0, c.errAt(e.Pos, "%s", err)
+					}
 					return 0, c.errAt(e.Pos, "undefined function '%s' in module '%s'", e.Name, e.Module)
 				}
 				if sig.IsPrivate {

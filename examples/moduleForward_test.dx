@@ -1,0 +1,24 @@
+import "modules/forwarding/user" as "User"
+import "modules/forwarding/repo"
+
+fn main(): void throws Exception {
+    // Forwarded to User.query(), then chained like any call.
+    assert(User.where("name", "ada").describe() == "users name=ada")
+    assert(User.where("a", "1").where("b", "2").describe() == "users a=1 b=2")
+    assert(User.first().name == "ada")
+
+    // The module's own count() wins; query().count() is still reachable.
+    assert(User.count() == 99)
+    assert(User.query().count() == 2)
+
+    // From a module that imports the model, inside a throws function and a lambda.
+    assert(repo.firstName() == "ada")
+    let described: string[] = repo.describeAll()
+    assert(described[1] == "users name=x")
+
+    let f = fn(): string {
+        return User.where("id", "2").describe()
+    }
+
+    assert(f() == "users id=2")
+}

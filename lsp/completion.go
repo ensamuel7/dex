@@ -483,6 +483,8 @@ func moduleMemberCompletions(modFile string, autoImport []TextEdit) []Completion
 		})
 	}
 
+	items = append(items, forwardedMethodItems(program, autoImport)...)
+
 	for _, name := range program.TypeAliases {
 		items = append(items, CompletionItem{
 			Label:               name,

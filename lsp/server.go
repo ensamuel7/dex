@@ -446,9 +446,23 @@ type definitionSite struct {
 // moduleFiles maps each module name reachable from filePath to the .dx file that
 // defines it. Imports are followed transitively, because a module's own imports
 // are equally jumpable from code that uses them.
+//
+// A name is the one the importing file knows the module by — its `as` alias, or
+// the path's last segment — so `import "@/app/models/user" as "User"` is found
+// from `User.query()`. Keying by the path's base name instead missed every
+// aliased import and let the unqualified fallback land on some other module's
+// function of the same name. A file's own imports are recorded before any of
+// their imports are walked, so a name the open file binds is never shadowed by
+// the same name bound deeper down.
+//
+// Every import is resolved by resolve.ImportFile with the open file's directory
+// as the program's: that finds the dex.mod a build of this file would read, and
+// `@/` is resolved against the importing file, so a dependency's own `@/` reads
+// from the dependency.
 func moduleFiles(filePath string, text string) map[string]string {
 	out := map[string]string{}
 	visited := map[string]bool{}
+	programDir := filepath.Dir(filePath)
 
 	var walk func(path string, src string)
 	walk = func(path string, src string) {
@@ -471,24 +485,50 @@ func moduleFiles(filePath string, text string) map[string]string {
 			return
 		}
 		dir := filepath.Dir(abs)
-		for _, imp := range resolve.ExtractImportPaths(tokens) {
-			if stdlib.Lookup(imp) != nil {
+		var targets []string
+		for _, ref := range resolve.ExtractImports(tokens) {
+			if stdlib.Lookup(ref.Path) != nil {
 				continue
 			}
-			target, err := resolve.ImportFile(filepath.Dir(filePath), dir, imp)
+			target, err := resolve.ImportFile(programDir, dir, ref.Path)
 			if err != nil {
 				continue
 			}
-			name := filepath.Base(imp)
+			name := resolve.LocalName(ref)
 			if _, seen := out[name]; !seen {
 				out[name] = target
 			}
+			targets = append(targets, target)
+		}
+		for _, target := range targets {
 			walk(target, "")
 		}
 	}
 
 	walk(filePath, text)
 	return out
+}
+
+// importPathFileAt returns the file an import's path string opens when the
+// token at idx is that string, and whether it is one. A standard library
+// import is an import path with no file, so it reports true and "".
+func importPathFileAt(tokens []token.Token, idx int, filePath string) (string, bool) {
+	if idx < 1 || tokens[idx].Kind != token.TokenString || tokens[idx-1].Kind != token.TokenImport {
+		return "", false
+	}
+	path := tokens[idx].Value
+	if stdlib.Lookup(path) != nil {
+		return "", true
+	}
+	dir := filepath.Dir(filePath)
+	target, err := resolve.ImportFile(dir, dir, path)
+	if err != nil {
+		return "", true
+	}
+	if _, err := os.Stat(target); err != nil {
+		return "", true
+	}
+	return target, true
 }
 
 // findDefinitionIn scans one source file for a top-level definition of name:
@@ -563,7 +603,21 @@ func (s *Server) handleDefinition(msg *jsonrpcMessage) {
 	}
 
 	idx := tokenIndexAtPosition(tokens, params.Position)
-	if idx < 0 || tokens[idx].Kind != token.TokenIdent {
+	if idx < 0 {
+		s.sendResponse(msg.ID, nil)
+		return
+	}
+	// Cmd/Ctrl-click on the path in `import "savy/routing/route"` opens the
+	// file the build would read for it.
+	if target, isImport := importPathFileAt(tokens, idx, filePath); isImport {
+		if target == "" {
+			s.sendResponse(msg.ID, nil)
+			return
+		}
+		s.sendDefinition(msg.ID, &definitionSite{file: target, line: 1, col: 1, len: 1})
+		return
+	}
+	if tokens[idx].Kind != token.TokenIdent {
 		s.sendResponse(msg.ID, nil)
 		return
 	}
@@ -585,6 +639,10 @@ func (s *Server) handleDefinition(msg *jsonrpcMessage) {
 	if qual := qualifierAt(tokens, idx); qual != "" {
 		if target, isModule := modules[qual]; isModule {
 			if site := findDefinitionIn(target, "", name, 0, 0); site != nil {
+				s.sendDefinition(msg.ID, site)
+				return
+			}
+			if site := forwardedDefinition(target, name); site != nil {
 				s.sendDefinition(msg.ID, site)
 				return
 			}
@@ -925,6 +983,12 @@ func tokenIndexAtPosition(tokens []token.Token, pos Position) int {
 		tLine := t.Line - 1
 		tCol := t.Col - 1
 		tokenLen := utf8.RuneCountInString(t.Value)
+		// A string token's Col is its opening quote and its Value has none, so
+		// without the two quotes a click on the last character of an import
+		// path, or on its closing quote, found no token.
+		if t.Kind == token.TokenString {
+			tokenLen += 2
+		}
 		if tLine == pos.Line && tCol <= pos.Character && tCol+tokenLen > pos.Character {
 			return i
 		}

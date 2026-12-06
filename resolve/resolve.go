@@ -106,9 +106,10 @@ func PreRegisterUserStructs(imports []ImportRef, sourceDir string) []ModuleType 
 	return found
 }
 
-// localName is the name an import is known by: its alias, or its file's
-// base name.
-func localName(ref ImportRef) string {
+// LocalName is the name an import is known by: its alias, or its file's
+// base name. The language server keys go-to-definition by it, so a qualifier
+// it follows is the same name the build binds.
+func LocalName(ref ImportRef) string {
 	if ref.Alias != "" {
 		return ref.Alias
 	}
@@ -135,9 +136,9 @@ func moduleIdentities(mod *Mod, imports []ImportRef, sourceDir string) map[strin
 			if _, seen := ids[abs]; seen {
 				continue
 			}
-			id := localName(ref)
+			id := LocalName(ref)
 			for n := 2; taken[id]; n++ {
-				id = fmt.Sprintf("%s_%d", localName(ref), n)
+				id = fmt.Sprintf("%s_%d", LocalName(ref), n)
 			}
 			ids[abs] = id
 			taken[id] = true
@@ -171,7 +172,7 @@ func fileAliases(mod *Mod, refs []ImportRef, dir, file string, ids map[string]st
 		if err != nil {
 			continue
 		}
-		local := localName(ref)
+		local := LocalName(ref)
 		if prev, dup := byName[local]; dup && prev != abs {
 			return nil, fmt.Errorf("%s:%d:%d: two imports are both named '%s' — give one another name: import \"%s\" as \"<name>\"",
 				file, ref.Line, ref.Col, local, ref.Path)
@@ -666,7 +667,7 @@ func (r *resolver) identity(absPath string, ref ImportRef) string {
 	if id, ok := r.ids[absPath]; ok {
 		return id
 	}
-	return localName(ref)
+	return LocalName(ref)
 }
 
 // Sub-imports are resolved before this module is parsed, so their struct types
@@ -702,7 +703,7 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	}
 	localImports := map[string]bool{}
 	for _, ref := range subImports {
-		localImports[localName(ref)] = true
+		localImports[LocalName(ref)] = true
 	}
 	for _, ref := range subImports {
 		subPath := ref.Path
@@ -856,6 +857,7 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	}
 
 	program.GlobalLets = append(program.GlobalLets, modProgram.GlobalLets...)
+	program.Forwards = append(program.Forwards, modProgram.Forwards...)
 
 	for _, sd := range modProgram.Structs {
 		// Another module's instance is that module's, and is given its methods

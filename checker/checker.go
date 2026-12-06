@@ -30,6 +30,7 @@ type Checker struct {
 	funcs            map[string]funcSig
 	imports          map[string]*stdlib.Module
 	userModules      map[string]bool
+	forwards         map[string]string // module identity -> flat name of its `forward` function
 	loopDepth        int
 	errors           []error
 	warnings         []error
@@ -73,6 +74,7 @@ func New() *Checker {
 		funcs:              make(map[string]funcSig),
 		imports:            make(map[string]*stdlib.Module),
 		userModules:        make(map[string]bool),
+		forwards:           make(map[string]string),
 		structMethods:      make(map[string]map[string]funcSig),
 		structConstructors: make(map[string][]ast.Type),
 		structModule:       make(map[string]string),
@@ -223,6 +225,8 @@ func (c *Checker) Check(program *ast.Program) []error {
 			IsPrivate:     fn.IsPrivate,
 		}
 	}
+
+	c.checkForwards(program.Forwards)
 
 	// Check module-level let/const declarations in a global scope
 	c.pushScope()

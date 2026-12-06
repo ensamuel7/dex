@@ -174,6 +174,9 @@ func (s *Server) hoverIdent(uri string, text string, tokens []token.Token, tok *
 			if result := hoverUserModuleFunc(program, objTok.Value, name); result != "" {
 				return result
 			}
+			if result := hoverForwardedMethod(program, objTok.Value, name); result != "" {
+				return result
+			}
 		}
 	}
 

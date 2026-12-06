@@ -1,0 +1,37 @@
+struct Query<T> {
+    table: string
+    rows: T[]
+    filters: string[]
+
+    fn where(column: string, value: string): Query<T> {
+        let f: string[] = filters[:]
+        f.push(column + "=" + value)
+        return Query<T> { table: table, rows: rows, filters: f }
+    }
+
+    fn count(): int {
+        return rows.len()
+    }
+
+    fn describe(): string {
+        let out: string = table
+        foreach (filters as f) {
+            out = out + " " + f
+        }
+
+        return out
+    }
+
+    fn first(): T throws Exception {
+        if (rows.len() == 0) {
+            throw Exception("no rows in " + table)
+        }
+
+        return rows[0]
+    }
+}
+
+fn of<T>(table: string, rows: T[]): Query<T> {
+    let none: string[] = []
+    return Query<T> { table: table, rows: rows, filters: none }
+}

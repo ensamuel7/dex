@@ -1368,3 +1368,33 @@ fn use(): int {
 		t.Errorf("a module read alone: %s", detail(findings))
 	}
 }
+
+func TestForwardedCallsAreNotReported(t *testing.T) {
+	findings := lintProject(t, map[string]string{
+		"builder.dx": `struct Query {
+    table: string
+
+    fn where(column: string): Query {
+        return Query { table: table + " " + column }
+    }
+}
+`,
+		"user.dx": `import "builder"
+
+fn query(): builder.Query {
+    return builder.Query { table: "users" }
+}
+
+forward query()
+`,
+		"main.dx": `import "user" as "User"
+
+fn main(): void {
+    assert(User.where("a").where("b").table == "users a b")
+}
+`,
+	})
+	if len(findings) > 0 {
+		t.Errorf("findings for a forwarded call: %s", detail(findings))
+	}
+}

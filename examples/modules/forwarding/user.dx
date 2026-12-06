@@ -1,0 +1,17 @@
+import "builder"
+
+struct User {
+    id: int
+    name: string
+}
+
+fn query(): builder.Query<User> {
+    return builder.of("users", [User { id: 1, name: "ada" }, User { id: 2, name: "grace" }])
+}
+
+forward query()
+
+// A module's own function wins over its forward.
+fn count(): int {
+    return 99
+}

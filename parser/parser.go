@@ -380,6 +380,12 @@ func (p *Parser) Parse() (program *ast.Program, errs []error) {
 				program.GenericStructs = append(program.GenericStructs, *decl)
 			}
 
+		case p.isForwardDeclAhead():
+			if err := p.parseForwardDecl(program); err != nil {
+				p.recordError(err)
+				p.synchronize()
+			}
+
 		case p.isExternalModuleAhead():
 			em, err := p.parseExternalModule()
 			if err != nil {
@@ -456,6 +462,18 @@ func (p *Parser) Parse() (program *ast.Program, errs []error) {
 	program.Structs = append(program.Structs, *p.instantiatedStructs...)
 
 	return program, p.errors
+}
+
+// qualifiedModuleType reports `name.Member` ahead where name is a module
+// declaring a type Member. A module imported under the name of its own main
+// struct, `import "user" as "User"`, makes name a type too, and the bare-type
+// reading would stop at the dot.
+func (p *Parser) qualifiedModuleType(name string) bool {
+	if p.pos+2 >= len(p.tokens) || p.tokens[p.pos+1].Kind != token.TokenDot || p.tokens[p.pos+2].Kind != token.TokenIdent {
+		return false
+	}
+	flat := ast.QualifiedStructName(p.moduleIdentity(name), p.tokens[p.pos+2].Value)
+	return p.structNames[flat] || p.enumNames[flat] || p.interfaceNames[flat]
 }
 
 // isGlobalLetAhead returns true if the current tokens form a module-level let/const
@@ -1174,7 +1192,7 @@ func (p *Parser) parseType() (ast.Type, error) {
 		} else if t, ok := p.handleNames[name]; ok {
 			p.advance()
 			base = t
-		} else if p.knownTypeName(name) && !p.enumNames[name] && !p.interfaceNames[name] {
+		} else if p.knownTypeName(name) && !p.enumNames[name] && !p.interfaceNames[name] && !p.qualifiedModuleType(name) {
 			p.advance()
 			flat, err := p.resolveTypeName(name)
 			if err != nil {
@@ -1192,14 +1210,14 @@ func (p *Parser) parseType() (ast.Type, error) {
 			} else {
 				return 0, p.errorf("unknown type '%s'", name)
 			}
-		} else if p.enumNames[name] {
+		} else if p.enumNames[name] && !p.qualifiedModuleType(name) {
 			p.advance()
 			t, ok := ast.LookupEnumType(name)
 			if !ok {
 				return 0, p.errorf("unknown enum type '%s'", name)
 			}
 			base = t
-		} else if p.interfaceNames[name] {
+		} else if p.interfaceNames[name] && !p.qualifiedModuleType(name) {
 			p.advance()
 			t, ok := ast.LookupInterfaceType(name)
 			if !ok {

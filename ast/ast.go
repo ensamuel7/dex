@@ -436,6 +436,17 @@ type Program struct {
 	// one process compiling many files, so a module registered there would
 	// outlive the file that declared it and could shadow a real one.
 	Externals []ExternalModule
+	// Forwards are the `forward f()` declarations of this file and, once
+	// modules are merged, of every module it imports.
+	Forwards []ForwardDecl
+}
+
+// ForwardDecl is `forward f()`: a qualified call M.g(args) into the module,
+// naming nothing the module declares, is checked as M.f().g(args).
+type ForwardDecl struct {
+	Pos    Pos
+	Module string // the declaring module's identity; empty for the main program
+	Name   string // the function as written in its own file
 }
 
 // ExternalModule is an `external module` block: a set of C functions to call, the

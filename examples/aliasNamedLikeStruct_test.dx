@@ -1,0 +1,43 @@
+// The module is imported under the name of its main struct, so `TaskResource`
+// alone is that struct and `TaskResource.Extra` is the module's other type.
+import "modules/taskResource" as "TaskResource"
+
+struct BoardResource {
+    main: TaskResource
+    extras: TaskResource.Extra[]
+    maybe: TaskResource.Extra?
+    one: TaskResource.Extra
+    kind: TaskResource.Kind
+}
+
+fn firsts(x: TaskResource.Extra?, all: TaskResource.Extra[]): TaskResource.Extra[] {
+    let out: TaskResource.Extra[] = []
+    if (x != null) {
+        out.push(x)
+    }
+
+    foreach (all as e) {
+        out.push(e)
+    }
+
+    return out
+}
+
+fn main(): void {
+    let one: TaskResource.Extra = TaskResource.Extra { n: 2 }
+    let b = BoardResource {
+        main: TaskResource { id: 7 },
+        extras: [one],
+        one: one,
+        maybe: null,
+        kind: TaskResource.Kind.Large
+    }
+    assert(b.main.id == 7)
+    assert(b.one.n == 2)
+    assert(b.maybe == null)
+    assert(b.kind == TaskResource.Kind.Large)
+    assert(firsts(b.one, b.extras).len() == 2)
+
+    let boxed: TaskResource.Box<TaskResource.Extra> = TaskResource.Box<TaskResource.Extra> { value: one }
+    assert(boxed.value.n == 2)
+}

@@ -67,6 +67,13 @@ func init() {
 				CName:      "dex_http_set_limits",
 				Doc:        "Bound what one client can cost the server. Call before listen. Defaults are 8 MB, 30 seconds and 8192 connections; a 0 for any argument keeps that default, so raising the body limit for uploads does not mean restating the others. The header block is capped at 32 KB and is not adjustable. A body larger than the limit is answered 413, headers that never terminate 431, and a connection that stops making progress for the idle timeout is closed. The connection limit is also held below the process's open-file limit. Past fifteen sixteenths of it, responses carry Connection: close so idle clients reconnect for their next request, and at the limit new connections wait in the listen queue until one closes.",
 			},
+			"bodyLimit": {
+				Params:     []ast.Type{ast.TypeString, ast.TypeString, ast.TypeInt},
+				ParamNames: []string{"method", "pattern", "maxBodyBytes"},
+				ReturnType: ast.TypeVoid,
+				CName:      "dex_http_set_body_limit",
+				Doc:        "Let one route take a larger (or smaller) body than http.limits allows the rest, such as an upload route while every other route keeps a small limit. The pattern is written as for http.route, :name segments matching any one segment. Decided when the headers arrive, before any of the body is read; a larger body is answered 413. Call before listen; up to 16 routes, and naming the same route again replaces its limit.",
+			},
 			"afterBatch": {
 				Params:     nil, // special codegen: function value, like notFound
 				ParamNames: []string{"hook"},
@@ -273,6 +280,7 @@ func init() {
 					{Name: "connectTimeoutMs", Type: ast.TypeInt, Doc: "Deadline for the connection alone. 0 for the default of 10000."},
 					{Name: "maxRedirects", Type: ast.TypeInt, Doc: "How many redirects to follow. 0, the default, follows none and hands you the 3xx with its Location header."},
 					{Name: "insecureTls", Type: ast.TypeBool, Doc: "Skip certificate and hostname verification. Named for the danger rather than the safety so that the zero value verifies: set it only when a broken certificate is the thing being inspected."},
+					{Name: "connectTo", Type: ast.TypeString, Doc: "An address to connect to instead of looking up the URL's host, such as \"203.0.113.7\" or \"2001:db8::7\", on the URL's port. The URL still names the request: its Host header, and on https the name the certificate must carry. Pass an address net.resolve returned and you checked, and a name that resolves elsewhere a moment later cannot redirect the request. Empty, the default, looks the host up as usual."},
 				},
 			},
 			{
@@ -295,6 +303,7 @@ func init() {
 					{Name: "query", Type: ast.TypeString, Doc: "Raw query string after '?' (empty if none)."},
 					{Name: "params", Type: ast.MapTypeOf(ast.TypeString, ast.TypeString), Doc: "Route parameters extracted from :param segments (e.g. \"/users/:id\" → params.get(\"id\"))."},
 					{Name: "headers", Type: ast.MapTypeOf(ast.TypeString, ast.TypeString), Doc: "Request headers. Keys are lower-cased, because HTTP header names are case-insensitive — read \"authorization\", not \"Authorization\"."},
+					{Name: "remoteAddr", Type: ast.TypeString, Doc: "The address of the machine at the other end of the connection, such as \"203.0.113.7\" or \"2001:db8::7\": the client, or the proxy in front of the server. Unlike X-Forwarded-For it cannot be made up by the client. Empty when the server cannot tell, which is the case for connections io_uring accepted into its direct descriptor table."},
 				},
 			},
 		},

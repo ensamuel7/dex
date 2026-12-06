@@ -2285,6 +2285,7 @@ doc["absent"].isNull()         // true</code></pre>
 <tr><td><code>query</code></td><td><code>string</code></td><td>Raw query string after '?' (empty if none)</td></tr>
 <tr><td><code>params</code></td><td><code>map[string,string]</code></td><td>Route parameters extracted from <code>:param</code> segments</td></tr>
 <tr><td><code>headers</code></td><td><code>map[string,string]</code></td><td>Request headers, keys lower-cased: read <code>"authorization"</code>, not <code>"Authorization"</code></td></tr>
+<tr><td><code>remoteAddr</code></td><td><code>string</code></td><td>The connection's peer, the client or the proxy in front: unlike <code>X-Forwarded-For</code>, not something the client can write. Empty for an io_uring direct descriptor</td></tr>
 </table>
 
 <pre><code>// Handler with route parameters
@@ -2397,7 +2398,7 @@ fn main(): void {
 
 <h3>Production settings</h3>
 <p>Settings that bound what a client can cost the server, and give it a proper 404 and compressed responses. Call each before <code>listen</code>.</p>
-{{template "funcref" (funcs "http" "limits" "notFound" "responseWith" "gzip" "listenOn" "extraPort")}}
+{{template "funcref" (funcs "http" "limits" "bodyLimit" "notFound" "responseWith" "gzip" "listenOn" "extraPort")}}
 
 <h3>Calling other services</h3>
 <p>The plain client functions above use default timeouts and follow no redirects. For a host you do not control, set them explicitly with <code>HttpOptions</code>, and use the streaming forms for a large body or a model API's server-sent events.</p>
@@ -2408,6 +2409,7 @@ fn main(): void {
 <tr><td><code>connectTimeoutMs</code></td><td><code>int</code></td><td>Deadline for the connection alone. 0 for the default of 10000.</td></tr>
 <tr><td><code>maxRedirects</code></td><td><code>int</code></td><td>How many redirects to follow. 0, the default, hands you the 3xx.</td></tr>
 <tr><td><code>insecureTls</code></td><td><code>bool</code></td><td>Skip certificate verification. Leave it false.</td></tr>
+<tr><td><code>connectTo</code></td><td><code>string</code></td><td>Connect to this address instead of resolving the host; the URL still sets the Host header and the TLS name. Pass an address <code>net.resolve</code> returned and you checked, so a URL a user gave cannot be pointed at your own network.</td></tr>
 </table>
 
 <h3>How handlers run</h3>

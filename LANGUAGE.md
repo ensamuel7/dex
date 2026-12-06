@@ -3111,6 +3111,7 @@ http.listen(8080)
 | `inline`   | `inline(): void` | Run every handler on the thread that owns the sockets instead of the pool; call before `listen`. A request then costs no thread handoff, lock or wakeup, and its response is written straight away — the fastest choice on one core when handlers are short and only touch local state such as an SQLite file. Handlers run one at a time, so one that blocks on an outbound request or a sleep stalls every connection. |
 | `uring`    | `uring(): void` | Serve with io_uring instead of epoll, on Linux; call before `listen`. Accepts, reads, writes and closes are queued on one ring and submitted together, so a pass of the loop costs one system call however many connections it served. Handlers run on the ring's thread, as with `inline`. Received bytes land in buffers the ring shares and are copied out per request, so a connection waiting on its client holds no read buffer. On Linux 6.0 and later each connection keeps one receive armed for its whole life rather than queuing a new one per request, which saves the kernel a submission and a poll per request; a request that arrives before the previous response has gone out waits for it. A ring's descriptors are capped at the open-file limit, so when `limits` asks for more connections than one ring can hold the server runs several rings on the same thread (up to eight). Where io_uring is unavailable — another platform, an older kernel, or a container that blocks it — the server says so and uses epoll. |
 | `limits`   | `limits(maxBodyBytes: int, idleTimeoutSecs: int, maxConnections: int): void` | Bound what one client can cost the server; call before `listen`. Defaults are 8 MB, 30 seconds and 8192 connections, and a `0` for any argument keeps that default — so raising the body limit for uploads does not mean restating the others. The header block is capped at 32 KB and is not adjustable. A body over the limit is answered `413`, headers that never terminate `431`, and a connection that stops making progress for the idle timeout is closed. The connection limit is also held below the process's open-file limit (under `uring`, below what the rings it opens can hold, which can be several times that limit): past fifteen sixteenths of it (or 4096 short of it, whichever is closer), responses carry `Connection: close` so idle clients reconnect for their next request, and at the limit new connections wait in the listen queue until one closes. |
+| `bodyLimit` | `bodyLimit(method: string, pattern: string, maxBodyBytes: int): void` | Give one route its own body limit, such as an upload route, while every other route keeps the small one `limits` sets; call before `listen`. The pattern is written as for `route`, a `:name` segment matching any one segment. Decided from the method and path when the headers arrive, before any of the body is buffered; a larger body is answered `413`. Up to 16 routes; naming one again replaces its limit. |
 | `afterBatch` | `afterBatch(hook: fn(): bool): void` | Run `hook` after a batch of handlers and before any of their responses is sent, so handlers can share one transaction and have it committed before a client hears its request succeeded (group commit). Return `true` when the batch's work is durable; return `false` and every request in the batch is answered `500 {"error":"internal server error"}` instead. Under `uring` a batch is every request one pass of the loop served — many, under load; with `inline` or the thread pool it is one request, so the guarantee holds everywhere and only `uring` batches. Registering twice replaces the first. |
 | `hold` | `hold(): int` | Take a ticket for the request this handler is serving, so the `afterBatch` hook can answer it with `reply`: handlers collect their batch's work, the hook runs it as one query and replies to each ticket before any response is sent. Returns `-1` when there is no hook, outside a handler, or a second time for the same request; answer from the handler then. A request the hook does not reply to is sent what its handler returned, so return a fallback such as a `500`. |
 | `later` | `later(): bool` | Under `uring`, run the handler serving this request again on the next pass of the loop instead of answering it now; what the handler returns this time is discarded. For work that cannot go ahead yet without blocking the loop, such as a write while another connection holds the database's write lock: the rest of the pass, and every pass until then, keeps serving other requests. The handler runs again after the next pass's new requests and before its `afterBatch` hook, so its work joins that batch. Returns `false` outside a handler, on other backends, when called twice in one run, or once the request has waited 1 second; answer from the handler then (for example by waiting for the lock). Do not combine with `hold` for the same request. |
@@ -3230,8 +3231,16 @@ struct HttpRequest {
   query: string               // raw query string after '?' (empty if none)
   params: map[string,string]  // route parameters from :param segments
   headers: map[string,string] // request headers, keys lower-cased
+  remoteAddr: string          // the connection's peer, "203.0.113.7"; "" if unknown
 }
 ```
+
+`remoteAddr` is the address at the other end of the TCP connection: the client,
+or the proxy in front of the server. Unlike `X-Forwarded-For` the client cannot
+write it, so it is what a rate limit should key on, trusting a forwarded header
+only when `remoteAddr` is a proxy you run. It is empty for a connection
+`http.uring()` accepted into its direct descriptor table, which has no
+descriptor to ask.
 
 **Route Parameters:**
 
@@ -3371,6 +3380,7 @@ struct HttpOptions {
   connectTimeoutMs: int       // the connection alone; 0 means the default, 10000
   maxRedirects: int           // 0, the default, follows none
   insecureTls: bool           // false, the default, verifies certificates
+  connectTo: string           // an address to connect to instead of resolving the host
 }
 ```
 
@@ -3399,6 +3409,22 @@ hop only.
 **`insecureTls` is named for the danger, not the safety**, so that a
 zero-valued struct verifies. Set it only when a broken certificate is the thing
 being inspected.
+
+**`connectTo` pins where the request goes.** A request to a URL a user typed
+can be pointed at the server's own network, and checking the host first is not
+enough: the name can resolve somewhere else by the time the request looks it up
+again. Resolve it once with `net.resolve`, check every address, and send to the
+one you checked:
+
+```dex
+let addrs: string[] = net.resolve("hooks.example.com")
+// refuse if any address is loopback, private, link-local, ...
+let pinned: http.HttpOptions = http.HttpOptions { timeoutMs: 10000, connectTo: addrs[0] }
+let r: http.HttpResponse = http.requestWith("POST", url, body, headers, pinned)
+```
+
+The URL still names the request — its `Host` header, and on https the name the
+certificate must carry — and the port is the URL's.
 
 **Streaming:**
 
@@ -4635,6 +4661,23 @@ let age: int = io.readInt()
 | `readInt`    | `readInt(): int`                | Read and parse an integer from stdin                 |
 | `readDouble` | `readDouble(): double`          | Read and parse a double from stdin                   |
 | `readBool`   | `readBool(): bool`              | Read a boolean from stdin ("true"/"false", case-insensitive) |
+
+### net
+
+Host name resolution.
+
+```dex
+import "net"
+
+let addrs: string[] = net.resolve("example.com")   // ["93.184.215.14", "2606:2800:..."]
+```
+
+| Function  | Signature                          | Description |
+|-----------|------------------------------------|-------------|
+| `resolve` | `resolve(host: string): string[]`  | Every address the host resolves to, IPv4 and IPv6, without duplicates. An address given as the host comes back as it is; an IPv4-mapped IPv6 address comes back as IPv4. Empty when the name does not resolve. |
+
+Pair it with `HttpOptions.connectTo` to send a request only to an address you
+checked (see http).
 
 ### os
 

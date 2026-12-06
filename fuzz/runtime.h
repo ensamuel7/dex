@@ -37,6 +37,7 @@ struct Dex_HttpOptions {
     int connectTimeoutMs;
     int maxRedirects;
     _Bool insecureTls;
+    DexString* connectTo;
 };
 struct Dex_HttpResponse {
     int statusCode;
@@ -51,6 +52,7 @@ struct Dex_HttpRequest {
     DexString* query;
     DexMap_str_str* params;
     DexMap_str_str* headers;
+    DexString* remoteAddr;
 };
 
 #include "../codegen/cruntime/event_loop.c"

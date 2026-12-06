@@ -133,6 +133,59 @@ void dex_http_set_limits(int max_body_bytes, int idle_timeout_secs, int max_conn
     if (max_conns > 0)         dex_http_max_conns = max_conns;
 }
 
+/* http.bodyLimit: a route that takes more than the server-wide body limit,
+ * such as an upload, while every other route keeps a small one. Decided when
+ * the headers arrive, from the method and the path, before any of the body is
+ * buffered. A pattern's ":name" segment matches any one non-empty segment. */
+#define DEX_HTTP_MAX_BODY_RULES 16
+typedef struct {
+    char method[16];
+    char pattern[256];
+    int  max_bytes;
+} DexHttpBodyRule;
+static DexHttpBodyRule dex_http_body_rules[DEX_HTTP_MAX_BODY_RULES];
+static int dex_http_body_rule_count = 0;
+
+void dex_http_set_body_limit(const char* method, const char* pattern, int max_bytes) {
+    if (!method || !pattern || max_bytes <= 0) return;
+    if (strlen(method) >= sizeof dex_http_body_rules[0].method) return;
+    if (strlen(pattern) >= sizeof dex_http_body_rules[0].pattern) return;
+    for (int i = 0; i < dex_http_body_rule_count; i++) {
+        DexHttpBodyRule* r = &dex_http_body_rules[i];
+        if (strcmp(r->method, method) == 0 && strcmp(r->pattern, pattern) == 0) {
+            r->max_bytes = max_bytes;
+            return;
+        }
+    }
+    if (dex_http_body_rule_count == DEX_HTTP_MAX_BODY_RULES) return;
+    DexHttpBodyRule* r = &dex_http_body_rules[dex_http_body_rule_count++];
+    strcpy(r->method, method);
+    strcpy(r->pattern, pattern);
+    r->max_bytes = max_bytes;
+}
+
+static int dex_http_pattern_matches(const char* pattern, const char* path) {
+    const char* p = pattern;
+    const char* q = path;
+    while (*p && *q) {
+        if (*p != '/' || *q != '/') return 0;
+        p++;
+        q++;
+        const char* pe = strchr(p, '/');
+        const char* qe = strchr(q, '/');
+        size_t plen = pe ? (size_t)(pe - p) : strlen(p);
+        size_t qlen = qe ? (size_t)(qe - q) : strlen(q);
+        if (plen > 0 && p[0] == ':') {
+            if (qlen == 0) return 0;
+        } else if (plen != qlen || memcmp(p, q, plen) != 0) {
+            return 0;
+        }
+        p += plen;
+        q += qlen;
+    }
+    return *p == '\0' && *q == '\0';
+}
+
 /* Answers when no route matched. NULL leaves the built-in 404 in place, which
  * is the right default for a program that has not said otherwise — but a
  * program that has an error shape of its own needs the body and content type to
@@ -295,6 +348,7 @@ typedef struct DexHttpConn {
     int           relay_slot;
     struct DexHttpConn* later_next;
     uint64_t      later_since; /* io_uring: ms when http.later first parked it, 0 if never */
+    char          peer[46];    /* the client's address as text, "" when unknown */
 } DexHttpConn;
 
 /* Global event-loop state for HTTP server */
@@ -329,6 +383,43 @@ static DexHttpConn* dex_http_conn_new(int fd) {
     }
     __atomic_add_fetch(&dex_http_live_conns, 1, __ATOMIC_RELAXED);
     return conn;
+}
+
+/* The peer's address, kept as text for HttpRequest.remoteAddr. An IPv4-mapped
+ * IPv6 address is written as the IPv4 address it carries. */
+static void dex_http_note_peer(DexHttpConn* conn, const struct sockaddr* sa) {
+    conn->peer[0] = '\0';
+    if (!sa) return;
+    if (sa->sa_family == AF_INET) {
+        inet_ntop(AF_INET, &((const struct sockaddr_in*)sa)->sin_addr, conn->peer, sizeof conn->peer);
+    } else if (sa->sa_family == AF_INET6) {
+        const struct in6_addr* v6 = &((const struct sockaddr_in6*)sa)->sin6_addr;
+        if (IN6_IS_ADDR_V4MAPPED(v6)) {
+            inet_ntop(AF_INET, &v6->s6_addr[12], conn->peer, sizeof conn->peer);
+        } else {
+            inet_ntop(AF_INET6, v6, conn->peer, sizeof conn->peer);
+        }
+    }
+}
+
+static void dex_http_note_peer_of(DexHttpConn* conn, int fd) {
+    struct sockaddr_storage sa;
+    socklen_t len = sizeof sa;
+    if (getpeername(fd, (struct sockaddr*)&sa, &len) == 0) {
+        dex_http_note_peer(conn, (struct sockaddr*)&sa);
+    }
+}
+
+static int dex_http_body_limit_for(const DexHttpConn* conn) {
+    if (conn->path) {
+        for (int i = 0; i < dex_http_body_rule_count; i++) {
+            const DexHttpBodyRule* r = &dex_http_body_rules[i];
+            if (strcmp(r->method, conn->method) == 0 && dex_http_pattern_matches(r->pattern, conn->path)) {
+                return r->max_bytes;
+            }
+        }
+    }
+    return dex_http_max_body;
 }
 
 #define DEX_HTTP_POOL_BUF_BYTES 16384
@@ -639,7 +730,7 @@ static int dex_http_try_parse_headers(DexHttpConn* conn) {
 
     conn->read_buf[conn->headers_end] = save;
 
-    if (conn->content_length > dex_http_max_body) return -2;
+    if (conn->content_length > dex_http_body_limit_for(conn)) return -2;
     return 1;
 }
 
@@ -882,6 +973,7 @@ static void dex_http_run_handler_body(DexHttpConn* conn) {
     req.params = dex_map_str_str_new();
     req.headers = dex_map_str_str_new();
     dex_http_fill_headers(conn, req.headers);
+    req.remoteAddr = dex_string_new(conn->peer, strlen(conn->peer));
 
     /* Split incoming path into segments for matching */
     /* Truncated to the buffer exactly as strncpy did, without strncpy
@@ -971,6 +1063,7 @@ static void dex_http_run_handler_body(DexHttpConn* conn) {
     dex_release(req.query);
     dex_release(req.params);
     dex_release(req.headers);
+    dex_release(req.remoteAddr);
 
     if (!matched) {
         dex_http_build_response(conn, "404 Not Found",
@@ -2558,6 +2651,7 @@ static unsigned dex_uring_reap(DexUringRing* r) {
             if (res >= 0) {
                 DexHttpConn* conn = (res < DEX_HTTP_MAX_FD) ? dex_http_conn_new(res) : NULL;
                 if (!conn) { close(res); continue; }
+                dex_http_note_peer_of(conn, res);
                 conn->ring = (unsigned char)r->index;
                 if (r->br) dex_uring_rbuf_release(conn);
                 dex_uring_real_live++;
@@ -3018,7 +3112,7 @@ static void dex_listen_on(const char* host, int port) {
                         dex_http_pause_accepting();
                         break;
                     }
-                    struct sockaddr_in client_addr;
+                    struct sockaddr_storage client_addr;
                     socklen_t client_len = sizeof(client_addr);
 #ifdef __linux__
                     int client_fd = accept4(lfd, (struct sockaddr*)&client_addr, &client_len, SOCK_NONBLOCK | SOCK_CLOEXEC);
@@ -3031,6 +3125,7 @@ static void dex_listen_on(const char* host, int port) {
 #endif
                     DexHttpConn* conn = dex_http_conn_new(client_fd);
                     if (!conn) { close(client_fd); continue; }
+                    dex_http_note_peer(conn, (struct sockaddr*)&client_addr);
                     dex_ev_add(dex_http_loop, client_fd, DEX_EV_READ, conn);
                 }
                 continue;
@@ -3365,11 +3460,17 @@ static Dex_HttpResponse dex_http_resp_failed(const char* reason) {
 // Location to the caller. That is the right default for anything grading a
 // redirect chain, and the safe one for anything that has to re-check where it
 // is being sent before it goes.
-static void dex_http_apply_opts(CURL* curl, const Dex_HttpOptions* o) {
+//
+// connectTo becomes CURLOPT_CONNECT_TO "::addr:", any host and port of this
+// transfer to that address on the same port, so the URL still sets the Host
+// header and the name TLS verifies. The list it returns must outlive the
+// transfer; the caller frees it after curl_easy_cleanup.
+static struct curl_slist* dex_http_apply_opts(CURL* curl, const Dex_HttpOptions* o) {
     long timeout = DEX_HTTP_TIMEOUT_MS;
     long connect = DEX_HTTP_CONNECT_TIMEOUT_MS;
     long follow = 0;
     int insecure = 0;
+    struct curl_slist* connect_to = NULL;
 
     if (o) {
         if (o->timeoutMs > 0) timeout = (long)o->timeoutMs;
@@ -3390,6 +3491,19 @@ static void dex_http_apply_opts(CURL* curl, const Dex_HttpOptions* o) {
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 0L);
     }
+
+    if (o && o->connectTo && o->connectTo->len > 0 && o->connectTo->len < 64) {
+        const char* addr = o->connectTo->data;
+        char entry[80];
+        if (strchr(addr, ':') && addr[0] != '[') {
+            snprintf(entry, sizeof entry, "::[%s]:", addr);
+        } else {
+            snprintf(entry, sizeof entry, "::%s:", addr);
+        }
+        connect_to = curl_slist_append(NULL, entry);
+        if (connect_to) curl_easy_setopt(curl, CURLOPT_CONNECT_TO, connect_to);
+    }
+    return connect_to;
 }
 
 // --- Header builder ---
@@ -3507,7 +3621,7 @@ static Dex_HttpResponse dex_http_request_impl(const char* method, const char* ur
     } else {
         curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
     }
-    dex_http_apply_opts(curl, opts);
+    struct curl_slist* connect_to = dex_http_apply_opts(curl, opts);
 
     /* With a length the body is sent whole, NUL bytes included: an image
        uploaded to a bucket was cut at its first zero byte. */
@@ -3544,6 +3658,7 @@ static Dex_HttpResponse dex_http_request_impl(const char* method, const char* ur
 
     if (hdr_list) curl_slist_free_all(hdr_list);
     curl_easy_cleanup(curl);
+    if (connect_to) curl_slist_free_all(connect_to);
     return resp;
 }
 
@@ -3774,7 +3889,7 @@ static Dex_HttpResponse dex_http_stream_impl(const char* method, const char* url
     curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, dex_http_header_cb);
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, &hbuf);
     curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
-    dex_http_apply_opts(curl, &opts);
+    struct curl_slist* connect_to = dex_http_apply_opts(curl, &opts);
     if (body && body[0] != '\0') {
         curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body);
     }
@@ -3792,6 +3907,7 @@ static Dex_HttpResponse dex_http_stream_impl(const char* method, const char* url
     // throw from here on, rethrown or injected, has no transfer to strand.
     if (hdr_list) curl_slist_free_all(hdr_list);
     curl_easy_cleanup(curl);
+    if (connect_to) curl_slist_free_all(connect_to);
     free(st.line.data);
     free(st.data.data);
     dex_release(on_data);

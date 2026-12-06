@@ -242,6 +242,7 @@ h4{font-size:1rem;font-weight:600;color:var(--heading);margin:24px 0 8px}
         <a onclick="show('mod-crypto')">crypto</a>
         <a onclick="show('mod-str')">str</a>
         <a onclick="show('mod-reflect')">reflect</a>
+        <a onclick="show('mod-net')">net</a>
         <a onclick="show('mod-num')">num</a>
         <a onclick="show('mod-redis')">redis</a>
         <a onclick="show('mod-smtp')">smtp</a>
@@ -448,6 +449,10 @@ individual ones off.</p>
 <p>The Docker image's <code>latest</code> tag follows releases. To pin one, use a tag from <a href="https://hub.docker.com/r/ensamuel7/dexlang/tags">Docker Hub</a>, which lists the versions that have an image.</p>
 <table>
 <tr><th>Version</th><th>Released</th><th></th></tr>
+<tr><td><code>0.9.61</code></td><td>2026-12-06</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.61">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.60</code></td><td>2026-12-06</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.60">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.59</code></td><td>2026-12-06</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.59">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.58</code></td><td>2026-12-06</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.58">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.57</code></td><td>2026-12-04</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.57">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.56</code></td><td>2026-12-02</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.56">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.55</code></td><td>2026-12-02</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.55">Release notes and downloads</a></td></tr>
@@ -1663,7 +1668,7 @@ let rc: int = sq.open("app.db", db)</code></pre>
 
 <section id="stdlib" class="page-section">
 <h2>Standard Library</h2>
-<p>DexLang ships with 16 built-in modules covering output, JSON serialization, reflection, networking, databases, message queues, email, file I/O, math, time, cryptography, and system interaction. Import any module with the <code>import</code> keyword:</p>
+<p>DexLang ships with 17 built-in modules covering output, JSON serialization, reflection, networking, databases, message queues, email, file I/O, math, time, cryptography, and system interaction. Import any module with the <code>import</code> keyword:</p>
 <pre><code>import "fmt"
 import "json"</code></pre>
 
@@ -1674,10 +1679,11 @@ import "json"</code></pre>
 <tr><td><code><a onclick="show('database')" style="cursor:pointer">db</a></code></td><td>Database access: SQLite, PostgreSQL, MySQL and MongoDB</td><td>24</td></tr>
 <tr><td><code><a onclick="show('mod-file')" style="cursor:pointer">file</a></code></td><td>Files and directories: read, write, list, permissions, locks, atomic writes</td><td>28</td></tr>
 <tr><td><code><a onclick="show('mod-fmt')" style="cursor:pointer">fmt</a></code></td><td>Formatted output to stdout</td><td>2</td></tr>
-<tr><td><code><a onclick="show('mod-http')" style="cursor:pointer">http</a></code></td><td>HTTP server and client</td><td>36</td></tr>
+<tr><td><code><a onclick="show('mod-http')" style="cursor:pointer">http</a></code></td><td>HTTP server and client</td><td>37</td></tr>
 <tr><td><code><a onclick="show('mod-io')" style="cursor:pointer">io</a></code></td><td>Read user input from stdin</td><td>5</td></tr>
 <tr><td><code><a onclick="show('mod-json')" style="cursor:pointer">json</a></code></td><td>JSON to and from structs, arrays and maps, plus the json.Value document type</td><td>2</td></tr>
 <tr><td><code><a onclick="show('mod-math')" style="cursor:pointer">math</a></code></td><td>Math functions and constants</td><td>20</td></tr>
+<tr><td><code><a onclick="show('mod-net')" style="cursor:pointer">net</a></code></td><td>Host name resolution</td><td>1</td></tr>
 <tr><td><code><a onclick="show('mod-num')" style="cursor:pointer">num</a></code></td><td>Numeric conversions between int, long and double</td><td>4</td></tr>
 <tr><td><code><a onclick="show('mod-os')" style="cursor:pointer">os</a></code></td><td>Environment variables, arguments and running commands</td><td>8</td></tr>
 <tr><td><code><a onclick="show('mod-redis')" style="cursor:pointer">redis</a></code></td><td>Redis client: keys, hashes, lists, sets and pub/sub</td><td>26</td></tr>
@@ -1869,6 +1875,8 @@ import "json"</code></pre>
 
 <div class="func-card"><div class="sig"><span class="module">http</span>.batchWindow(<span class="ptype">ms: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Under http.uring(), keep a batch open until its first request has waited ms milliseconds (or 4,096 requests have joined), so the http.afterBatch hook serves more requests per run: what one query answers for all of them costs the database less per request. Every response in the batch waits for the hook, so this adds up to ms to each one&#39;s latency. 0, the default, closes a batch after every pass of the loop; at most 1000. Call before listen. Other backends run the hook per request and ignore it.</p></div>
 
+<div class="func-card"><div class="sig"><span class="module">http</span>.bodyLimit(<span class="ptype">method: string, pattern: string, maxBodyBytes: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Let one route take a larger (or smaller) body than http.limits allows the rest, such as an upload route while every other route keeps a small limit. The pattern is written as for http.route, :name segments matching any one segment. Decided when the headers arrive, before any of the body is read; a larger body is answered 413. Call before listen; up to 16 routes, and naming the same route again replaces its limit.</p></div>
+
 <div class="func-card"><div class="sig"><span class="module">http</span>.delete(<span class="ptype">url: string, [headers: string]</span>) <span class="ret">-&gt; HttpResponse</span></div><p class="doc">Send an HTTP DELETE request.</p></div>
 
 <div class="func-card"><div class="sig"><span class="module">http</span>.extraPort(<span class="ptype">port: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Also serve the same routes on another port of the same host. Call before listen; up to three extra ports. Each listening address takes its own share of client connections, which matters past the roughly 64,000 connections one client address can open to one port.</p></div>
@@ -2001,6 +2009,11 @@ import "json"</code></pre>
 <div class="func-card"><div class="sig"><span class="module">math</span>.tan(<span class="ptype">x: double</span>) <span class="ret">-&gt; double</span></div><p class="doc">Return the tangent of x (in radians).</p></div>
 
 
+<h4>net</h4>
+
+<div class="func-card"><div class="sig"><span class="module">net</span>.resolve(<span class="ptype">host: string</span>) <span class="ret">-&gt; string[]</span></div><p class="doc">Every address a host name resolves to, IPv4 and IPv6, as text such as &#34;93.184.215.14&#34; or &#34;2606:2800:21f:cb07:6820:80da:af6b:8b2c&#34;; an address given as the host comes back as it is. Empty when the name does not resolve. To check where a request will go before it is sent, check each address, then pass the one you checked as HttpOptions.connectTo so the request cannot be sent anywhere else.</p></div>
+
+
 <h4>num</h4>
 
 <div class="func-card"><div class="sig"><span class="module">num</span>.toChar(<span class="ptype"></span>) <span class="ret">-&gt; char</span></div><p class="doc">Convert an int, long or char to a char, by character code.</p></div>
@@ -2022,7 +2035,7 @@ import "json"</code></pre>
 
 <div class="func-card"><div class="sig"><span class="module">os</span>.execWith(<span class="ptype"></span>) <span class="ret">-&gt; void</span></div><p class="doc">Run a shell command under ExecOptions: a deadline, and a file its output is appended to as it arrives.</p></div>
 
-<div class="func-card"><div class="sig"><span class="module">os</span>.exit(<span class="ptype">code: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Exit the process with the given status code.</p></div>
+<div class="func-card"><div class="sig"><span class="module">os</span>.exit(<span class="ptype">code: int</span>) <span class="ret">-&gt; never</span></div><p class="doc">Exit the process with the given status code.</p></div>
 
 <div class="func-card"><div class="sig"><span class="module">os</span>.run(<span class="ptype"></span>) <span class="ret">-&gt; void</span></div><p class="doc">Run a program with each array element as one argument, exactly as given, with no shell: args[0] is found on PATH. Returns an ExecResult.</p></div>
 
@@ -2904,6 +2917,7 @@ doc["absent"].isNull()         // true</code></pre>
 <tr><td><code>query</code></td><td><code>string</code></td><td>Raw query string after '?' (empty if none)</td></tr>
 <tr><td><code>params</code></td><td><code>map[string,string]</code></td><td>Route parameters extracted from <code>:param</code> segments</td></tr>
 <tr><td><code>headers</code></td><td><code>map[string,string]</code></td><td>Request headers, keys lower-cased: read <code>"authorization"</code>, not <code>"Authorization"</code></td></tr>
+<tr><td><code>remoteAddr</code></td><td><code>string</code></td><td>The connection's peer, the client or the proxy in front: unlike <code>X-Forwarded-For</code>, not something the client can write. Empty for an io_uring direct descriptor</td></tr>
 </table>
 
 <pre><code>// Handler with route parameters
@@ -3017,6 +3031,7 @@ fn main(): void {
 <h3>Production settings</h3>
 <p>Settings that bound what a client can cost the server, and give it a proper 404 and compressed responses. Call each before <code>listen</code>.</p>
 <div class="func-card"><div class="sig"><span class="module">http</span>.limits(<span class="ptype">maxBodyBytes: int, idleTimeoutSecs: int, maxConnections: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Bound what one client can cost the server. Call before listen. Defaults are 8 MB, 30 seconds and 8192 connections; a 0 for any argument keeps that default, so raising the body limit for uploads does not mean restating the others. The header block is capped at 32 KB and is not adjustable. A body larger than the limit is answered 413, headers that never terminate 431, and a connection that stops making progress for the idle timeout is closed. The connection limit is also held below the process&#39;s open-file limit. Past fifteen sixteenths of it, responses carry Connection: close so idle clients reconnect for their next request, and at the limit new connections wait in the listen queue until one closes.</p></div>
+<div class="func-card"><div class="sig"><span class="module">http</span>.bodyLimit(<span class="ptype">method: string, pattern: string, maxBodyBytes: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Let one route take a larger (or smaller) body than http.limits allows the rest, such as an upload route while every other route keeps a small limit. The pattern is written as for http.route, :name segments matching any one segment. Decided when the headers arrive, before any of the body is read; a larger body is answered 413. Call before listen; up to 16 routes, and naming the same route again replaces its limit.</p></div>
 <div class="func-card"><div class="sig"><span class="module">http</span>.notFound(<span class="ptype">handler: fn</span>) <span class="ret">-&gt; void</span></div><p class="doc">Answer requests no route matched. The handler takes the same shapes http.route() accepts, so a program can give its 404 its own body and content type instead of the built-in one. Registering twice replaces the first.</p></div>
 <div class="func-card"><div class="sig"><span class="module">http</span>.responseWith(<span class="ptype">statusCode: int, body: string, contentType: string, headers: string</span>) <span class="ret">-&gt; HttpResponse</span></div><p class="doc">Create an HttpResponse carrying extra headers, newline-separated &#34;Key: Value&#34; pairs as built by http.header(). Use for Set-Cookie (which may repeat) and the Access-Control-* family.</p></div>
 <div class="func-card"><div class="sig"><span class="module">http</span>.gzip(<span class="ptype">minBytes: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Compress 2xx response bodies of at least minBytes with gzip for clients whose Accept-Encoding allows it, adding Content-Encoding: gzip and Vary: Accept-Encoding. A body that would not get smaller is sent as it is. Handlers return plain bodies either way. Uses libdeflate at its fastest level when it is installed at build time (libdeflate-dev on Debian and Ubuntu); without it this does nothing. 0, the default, is off. Call before listen.</p></div>
@@ -3036,6 +3051,7 @@ fn main(): void {
 <tr><td><code>connectTimeoutMs</code></td><td><code>int</code></td><td>Deadline for the connection alone. 0 for the default of 10000.</td></tr>
 <tr><td><code>maxRedirects</code></td><td><code>int</code></td><td>How many redirects to follow. 0, the default, hands you the 3xx.</td></tr>
 <tr><td><code>insecureTls</code></td><td><code>bool</code></td><td>Skip certificate verification. Leave it false.</td></tr>
+<tr><td><code>connectTo</code></td><td><code>string</code></td><td>Connect to this address instead of resolving the host; the URL still sets the Host header and the TLS name. Pass an address <code>net.resolve</code> returned and you checked, so a URL a user gave cannot be pointed at your own network.</td></tr>
 </table>
 
 <h3>How handlers run</h3>
@@ -3646,7 +3662,7 @@ fn main(): void {
 <div class="func-card"><div class="sig"><span class="module">os</span>.env(<span class="ptype">name: string</span>) <span class="ret">-&gt; string</span></div><p class="doc">Read an environment variable (returns empty string if unset).</p></div>
 <div class="func-card"><div class="sig"><span class="module">os</span>.exec(<span class="ptype">command: string</span>) <span class="ret">-&gt; ExecResult</span></div><p class="doc">Run a shell command and return an ExecResult with exitCode, output, and error.</p></div>
 <div class="func-card"><div class="sig"><span class="module">os</span>.execWith(<span class="ptype"></span>) <span class="ret">-&gt; void</span></div><p class="doc">Run a shell command under ExecOptions: a deadline, and a file its output is appended to as it arrives.</p></div>
-<div class="func-card"><div class="sig"><span class="module">os</span>.exit(<span class="ptype">code: int</span>) <span class="ret">-&gt; void</span></div><p class="doc">Exit the process with the given status code.</p></div>
+<div class="func-card"><div class="sig"><span class="module">os</span>.exit(<span class="ptype">code: int</span>) <span class="ret">-&gt; never</span></div><p class="doc">Exit the process with the given status code.</p></div>
 <div class="func-card"><div class="sig"><span class="module">os</span>.run(<span class="ptype"></span>) <span class="ret">-&gt; void</span></div><p class="doc">Run a program with each array element as one argument, exactly as given, with no shell: args[0] is found on PATH. Returns an ExecResult.</p></div>
 <div class="func-card"><div class="sig"><span class="module">os</span>.runWith(<span class="ptype"></span>) <span class="ret">-&gt; void</span></div><p class="doc">os.run under ExecOptions: a deadline, an output file, stdin input and a working directory.</p></div>
 <div class="func-card"><div class="sig"><span class="module">os</span>.threadId(<span class="ptype"></span>) <span class="ret">-&gt; int</span></div><p class="doc">A number for the thread running this call, the same on every call from that thread and never shared with another while the program runs: 1 for the first thread to ask, 2 for the next. What a library keys per-thread state by, such as the database connection a request&#39;s transaction holds.</p></div>
@@ -3878,6 +3894,16 @@ reflect.asString(people[0], 1)    // an array element</code></pre>
 </section>
 
 
+
+<section id="mod-net" class="page-section">
+<h2>net<span class="badge">module</span></h2>
+<p>Host name resolution.</p>
+<pre><code>import "net"</code></pre>
+
+<h3>Functions</h3>
+<div class="func-card"><div class="sig"><span class="module">net</span>.resolve(<span class="ptype">host: string</span>) <span class="ret">-&gt; string[]</span></div><p class="doc">Every address a host name resolves to, IPv4 and IPv6, as text such as &#34;93.184.215.14&#34; or &#34;2606:2800:21f:cb07:6820:80da:af6b:8b2c&#34;; an address given as the host comes back as it is. Empty when the name does not resolve. To check where a request will go before it is sent, check each address, then pass the one you checked as HttpOptions.connectTo so the request cannot be sent anywhere else.</p></div>
+
+</section>
 
 <section id="mod-num" class="page-section">
 <h2>num<span class="badge">module</span></h2>
@@ -4635,6 +4661,7 @@ var sectionNames = {
   'mod-crypto': 'crypto Module',
   'mod-str': 'str Module',
   'mod-reflect': 'reflect Module',
+  'mod-net': 'net Module',
   'mod-num': 'num Module',
   'mod-redis': 'redis Module',
   'mod-smtp': 'smtp Module',

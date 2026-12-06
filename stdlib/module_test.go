@@ -262,7 +262,7 @@ func TestHttpRequestStructFields(t *testing.T) {
 	// Order matters as much as membership: the C runtime fills this struct
 	// field by field, so a field inserted anywhere but the end would silently
 	// shift the ones after it. New fields go last.
-	expectedFields := []string{"method", "path", "body", "query", "params", "headers"}
+	expectedFields := []string{"method", "path", "body", "query", "params", "headers", "remoteAddr"}
 	if len(httpReq.Fields) != len(expectedFields) {
 		t.Fatalf("HttpRequest field count = %d, want %d", len(httpReq.Fields), len(expectedFields))
 	}

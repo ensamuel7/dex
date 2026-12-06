@@ -1,0 +1,45 @@
+import "net"
+import "http"
+import "fmt"
+
+fn main(): void {
+    let local: string[] = net.resolve("localhost")
+    assert(local.len() > 0)
+    assert(local.contains("127.0.0.1") || local.contains("::1"))
+
+    let literal: string[] = net.resolve("10.1.2.3")
+    assert(literal.len() == 1)
+    assert(literal[0] == "10.1.2.3")
+
+    let six: string[] = net.resolve("::1")
+    assert(six.len() == 1)
+    assert(six[0] == "::1")
+
+    let mapped: string[] = net.resolve("::ffff:192.168.0.1")
+    assert(mapped.len() == 1)
+    assert(mapped[0] == "192.168.0.1")
+
+    assert(net.resolve("").len() == 0)
+    assert(net.resolve("no-such-host.invalid").len() == 0)
+
+    // Pinned to a closed local port, a name that does not resolve is never looked up: the request fails to connect.
+    let pinned: http.HttpOptions = http.HttpOptions { timeoutMs: 500, connectTimeoutMs: 500, connectTo: "127.0.0.1" }
+    let r: http.HttpResponse = http.requestWith("GET", "http://no-such-host.invalid:9/", "", "", pinned)
+    assert(r.statusCode == 0)
+    assert(!r.body.toLower().contains("resolve"))
+
+    let unpinned: http.HttpOptions = http.HttpOptions { timeoutMs: 500, connectTimeoutMs: 500 }
+    let u: http.HttpResponse = http.requestWith("GET", "http://no-such-host.invalid:9/", "", "", unpinned)
+    assert(u.statusCode == 0)
+    assert(u.body.toLower().contains("resolve"))
+
+    let v6: http.HttpOptions = http.HttpOptions { timeoutMs: 500, connectTimeoutMs: 500, connectTo: "::1" }
+    let w: http.HttpResponse = http.requestWith("GET", "http://no-such-host.invalid:9/", "", "", v6)
+    assert(w.statusCode == 0)
+    assert(!w.body.toLower().contains("resolve"))
+
+    let plain: http.HttpOptions = http.HttpOptions {}
+    assert(plain.connectTo.isEmpty())
+
+    fmt.println("net resolve: ok")
+}

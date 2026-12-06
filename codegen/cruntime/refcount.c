@@ -291,6 +291,115 @@ static inline void* dex_obj_alloc(size_t size, void (*destroy)(void*)) {
     return obj;
 }
 
+// Destroying an object releases what it holds, which can reach zero and destroy
+// that, and so on: a list of a million payload-enum nodes is a million nested C
+// frames, and a worker thread's stack held only 10,000 to 20,000 of them. So the
+// nesting is bounded. Up to DEX_DISPOSE_DEPTH it recurses as it always has, which
+// is every ordinary program; past it an object whose count reached zero is parked
+// instead, and the outermost disposal on the thread destroys what was parked, in
+// a loop. Each of those starts again at depth one, so a chain of any length runs
+// in constant stack, and everything is still freed before the outermost release
+// returns.
+//
+// Parking cannot be allowed to fall back to recursing when it runs out of room:
+// a node parks its next node and its other fields together, the drain takes the
+// node first, and the rest pile up, so a long list of strings parks one string
+// per DEX_DISPOSE_DEPTH nodes. The parked objects start in a fixed thread-local
+// array, so the common case allocates nothing, and move to a heap buffer if that
+// fills, which is freed as soon as the outermost drain ends: nothing is held
+// between releases, and nothing is reachable only from thread-local storage at
+// exit, which a leak checker would report. Only if that allocation fails does
+// disposal recurse.
+#define DEX_DISPOSE_DEPTH 128
+#define DEX_DISPOSE_INLINE 256
+//
+// The state is one thread-local struct, whose address is taken once per
+// disposal: on macOS every access to a thread-local is a call. An object with no
+// destroy hook, a string, holds nothing and cannot recurse, so it is freed
+// without touching the state at all.
+typedef struct {
+    int depth;
+    size_t n;
+    size_t cap;
+    DexObjHeader** parked;
+    DexObjHeader* inline_parked[DEX_DISPOSE_INLINE];
+} DexDisposeState;
+// A program that never starts a thread has one disposal state, as it has plain
+// reference counts, and pays nothing for thread-local access.
+#ifdef DEX_SINGLE_THREADED
+static DexDisposeState _dex_dispose_state;
+#else
+static _Thread_local DexDisposeState _dex_dispose_state;
+#endif
+
+static int _dex_dispose_park(DexDisposeState* st, DexObjHeader* obj) {
+    if (!st->parked) {
+        st->parked = st->inline_parked;
+        st->cap = DEX_DISPOSE_INLINE;
+    }
+    if (st->n == st->cap) {
+        size_t cap = st->cap * 2;
+        DexObjHeader** grown;
+        if (st->parked == st->inline_parked) {
+            grown = (DexObjHeader**)malloc(cap * sizeof *grown);
+            if (grown) memcpy(grown, st->inline_parked, sizeof st->inline_parked);
+        } else {
+            grown = (DexObjHeader**)realloc(st->parked, cap * sizeof *grown);
+        }
+        if (!grown) return 0;
+        st->parked = grown;
+        st->cap = cap;
+    }
+    st->parked[st->n++] = obj;
+    return 1;
+}
+
+
+// Destroys what deep disposals parked, each from depth one. Only an outermost
+// disposal that something was parked under gets here, so it is kept out of line
+// and off the hot path: an extra test there cost more than the counting itself.
+__attribute__((noinline, cold)) static void _dex_dispose_drain(DexDisposeState* st) {
+    while (st->n > 0) {
+        DexObjHeader* obj = st->parked[--st->n];
+        st->depth = 1;
+        obj->destroy(obj);
+        dex_pf_on_free(obj);
+        dex_mc_on_free(obj);
+        st->depth = 0;
+    }
+    if (st->parked != st->inline_parked) {
+        free(st->parked);
+        st->parked = st->inline_parked;
+        st->cap = DEX_DISPOSE_INLINE;
+    }
+}
+
+// Destroys and frees an object nothing refers to any more.
+//
+// Out of line on purpose. Inlined, it put the depth bookkeeping into each of the
+// hundreds of places dex_release is inlined, and an allocation-heavy loop ran 7%
+// more instructions. Out of line it is one call per object with a destroy hook.
+__attribute__((noinline)) static void _dex_dispose(DexObjHeader* obj) {
+    if (!obj->destroy) {
+        dex_pf_on_free(obj);
+        dex_mc_on_free(obj);
+        return;
+    }
+    DexDisposeState* st = &_dex_dispose_state;
+    int depth = st->depth;
+    if (__builtin_expect(depth >= DEX_DISPOSE_DEPTH, 0) && _dex_dispose_park(st, obj)) {
+        return;
+    }
+    st->depth = depth + 1;
+    obj->destroy(obj);
+    dex_pf_on_free(obj);
+    dex_mc_on_free(obj);
+    st->depth = depth;
+    if (__builtin_expect(depth == 0 && st->n > 0, 0)) {
+        _dex_dispose_drain(st);
+    }
+}
+
 static inline void dex_retain(void* ptr) {
     if (!ptr) return;
     DexObjHeader* obj = (DexObjHeader*)ptr;
@@ -306,9 +415,7 @@ static inline void dex_release(void* ptr) {
     dex_mc_check(obj, "release");
     dex_mc_rc_guard(obj);
     if (DEX_RC_DEC(obj) == 1) {
-        if (obj->destroy) obj->destroy(ptr);
-        dex_pf_on_free(ptr);
-        dex_mc_on_free(ptr);
+        _dex_dispose(obj);
     }
 }
 
@@ -337,7 +444,5 @@ static inline void dex_owned_free(void* ptr) {
     DexObjHeader* obj = (DexObjHeader*)ptr;
     if (DEX_IS_IMMORTAL(obj)) return;
     dex_mc_check(obj, "owned free");
-    if (obj->destroy) obj->destroy(ptr);
-    dex_pf_on_free(ptr);
-    dex_mc_on_free(ptr);
+    _dex_dispose(obj);
 }

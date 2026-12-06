@@ -70,7 +70,9 @@ fn main(): void {
     let i: int = 0
     while (i < 200) {
         let q: Select = newSelect("invoices", "i")
-        q.column("id", "id").column("name", "name").whereEq("i.org_id")
+        q.column("id", "id")
+            .column("name", "name")
+            .whereEq("i.org_id")
         assert(q.sql() == "SELECT i.id, i.name FROM invoices AND i.org_id = ?")
         assert(ordinal(q, "name") == 2)
         assert(q.cols.alias == "i")

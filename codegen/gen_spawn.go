@@ -262,12 +262,7 @@ func (g *Generator) bindCaptures(captured []capturedVar) func() {
 		if cv.typ == ast.TypeString {
 			g.strVars[cv.name] = true
 		}
-		if ast.IsArrayType(cv.typ) {
-			g.arrVars[cv.name] = cv.typ
-		}
-		if ast.IsStructType(cv.typ) {
-			g.structVars[cv.name] = cv.typ
-		}
+		g.registerContainerReceiver(cv.name, cv.typ)
 	}
 	return func() {
 		g.varTypes, g.strVars, g.arrVars, g.structVars = varTypes, strVars, arrVars, structVars

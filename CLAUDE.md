@@ -668,6 +668,12 @@ which is the only place that knows which file it is reading:
   both `typeName` renderers — the checker's and the LSP's — use it. Codegen must
   not: it needs the flat name.
 
+A payload variant written `mod.Enum.Variant(args)` is a dotted call the chain
+loop in `parse_expr.go` would read as a method `Variant` on `mod.Enum`;
+`moduleEnum` checks whether the first two segments name a module's enum
+(through the file's aliases) and keeps the third in the chain, so the enum
+constructor path builds it, as a value and as a `case` pattern.
+
 A bare reference still reaches a module imported only indirectly, as it always
 could. Narrowing that to direct imports would be defensible but would break
 code that reads perfectly well.
@@ -751,6 +757,25 @@ difference between this and a region. Three constraints shape it:
 
 The size class rides in the four bytes of padding `DexObjHeader` already had
 between `rc` and `destroy`, so the header is still 16 bytes on LP64.
+
+**Releasing is bounded in depth.** A destroy releases its children, which
+destroy theirs, so a million-node list freed by recursion overflowed a worker
+thread's stack. `dex_release` and `dex_owned_free` both go through `_dex_dispose`
+in `refcount.c`: it destroys inline up to `DEX_DISPOSE_DEPTH` nested destroys on
+the thread, parks anything reaching zero past that, and the outermost dispose
+drains the parked list before it returns, so everything is still freed before
+the release that started it returns. Three things hold it together:
+
+- **The parked list grows on the heap.** A parked node parks its children as the
+  drain destroys it, two for a node with a heap label, so a fixed list overflowed
+  at 200,000 `Link?` nodes. Only an allocation failure falls back to recursing.
+- **It stays out of line.** `_dex_dispose` is `noinline` and the drain `cold`;
+  inlined into every release site the bookkeeping cost 36% on an allocating loop.
+  What is left is about 3.5% more instructions on allocation-heavy code.
+- **A program with no threads uses a plain static** (`DEX_SINGLE_THREADED`),
+  because a thread-local is a function call per access on macOS.
+
+`examples/deepRelease_test.dx` frees deep chains of each kind, also in a `spawn`.
 
 `#[region]` is the third thing of this kind and the one that is *not* safe. It
 does change when memory dies, so it needs to know that no value outlives the
@@ -963,8 +988,31 @@ module's function, `other.f()` to `other_f()`, because a caller with a local
 named `other` would otherwise capture it; a private function stays qualified so
 the checker refuses it. A method's signature reads `sd.Methods`, not the flattened
 copy, so a pass that replaces the node has to do both. Lint counts a default as a
-use (`visitDefaults`). A single-file program has no prefix to protect it: a caller
-with a local named like the global a default reads gets the local.
+use (`visitDefaults`). A single-file program has no prefix to protect it, so
+`checkDefaultNotShadowed` refuses a call whose omitted default reads a name a
+local in the caller's scopes holds (`c.scopes[1:]`). Only a name the default
+reads: a default *calling* a shadowed function already works, because
+`renameShadowedFunctions` renames the function.
+
+## The db module's MySQL probe
+
+`detectDbFlags` asks `mysql_config` for flags, and `mysqlFlags` (`stdlib/db.go`)
+decides from the headers that exist, not from the output's shape: `mysql/mysql.h`
+under an `-I` directory (Homebrew, distributions), or a flat `mysql.h` (DBngin,
+Oracle's installer), which adds `-DDEX_MYSQL_FLAT_HEADER` so `db.c` includes
+`<mysql.h>`. Each `-L` directory is also an rpath, because DBngin's client
+library has an `@rpath` install name. With no header found, `db` builds without
+MySQL and prints one `note:`; that must never fail a SQLite-only program.
+
+## A narrowed optional is a receiver
+
+Codegen picks a method's receiver path by looking the name up in `arrVars` and
+`structVars`, so a name declared `T[]?` or `S?` has to be registered under its
+inner type, or a method on it after narrowing comes out as `len()`.
+`registerContainerReceiver` does that, and every site that binds a name calls
+it: a `let`, a function parameter, a lambda parameter, and a spawn's captures.
+A capturing lambda builds its own maps in `genLambda`'s `register`, which
+unwraps the optional the same way. `examples/narrowedReceivers_test.dx`.
 
 ## Maps reject what they cannot represent
 

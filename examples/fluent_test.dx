@@ -62,7 +62,12 @@ struct Counter {
 fn main(): void {
     // A chain over a named variable mutates that variable.
     let s: Stmt = blank()
-    s.into("users").col("id").col("email").col("name").where("active = true").limit(25)
+    s.into("users")
+        .col("id")
+        .col("email")
+        .col("name")
+        .where("active = true")
+        .limit(25)
     assert(s.table == "users")
     assert(s.cols == "id, email, name")
     assert(s.lim == 25)
@@ -87,7 +92,11 @@ fn main(): void {
     let total: int = 0
     while (i < 2000) {
         let b: Stmt = blank()
-        b.into("t").col("a").col("b").where("x = 1").limit(i)
+        b.into("t")
+            .col("a")
+            .col("b")
+            .where("x = 1")
+            .limit(i)
         total = total + b.text().len()
         // And the same over a temporary.
         total = total + insertInto("u").col("c").text().len()

@@ -186,7 +186,10 @@ fn makeB(s: string): B {
 }
 
 fn chain(s: string): int throws Oops {
-    return makeB(s).mark("x").mark("y").done()
+    return makeB(s)
+        .mark("x")
+        .mark("y")
+        .done()
 }
 
 // The call's own arguments call into the receiver too. The inner call used to end

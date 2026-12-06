@@ -839,6 +839,13 @@ indirect call. On a 40,010-node expression tree evaluated 5,000 times, the
 tagged union evaluates in 176ms where the same AST modelled with interface
 values takes 391ms.
 
+Releasing a recursive value does not recurse without bound. A list a million
+nodes long is freed when its last reference goes, on the main thread or in a
+`spawn`, without overflowing the stack: past a fixed depth of nested releases
+the runtime queues what is left and frees it in a loop before the outermost
+release returns. The same holds for a chain of `T?` structs, nested arrays and
+closures capturing closures.
+
 ### Restrictions
 
 - A pattern binds names only. `case Expr.Lit(5)` — matching on the payload's
@@ -1482,6 +1489,23 @@ const WAIT: int = 30000
 
 fn wait(ms: int = WAIT, limit: int = other.LIMIT): int { ... }
 ```
+
+A call that leaves out an argument whose default reads a top-level name is
+refused where a local of the caller holds that name, since the default would
+otherwise read the local:
+
+```dex
+const WAIT: int = 30000
+
+fn wait(ms: int = WAIT): int { ... }
+
+fn main(): void {
+    let WAIT: int = 5
+    wait()   // error: the default for 'ms' of wait() names 'WAIT', which a local here shadows
+}
+```
+
+Rename the local, or pass the argument.
 
 ### Named arguments
 
@@ -4172,6 +4196,14 @@ An explicit type annotation is required — `let x = db.col(rows, 0)` is a compi
 | `"postgres"` | libpq conninfo: `"host=localhost dbname=mydb"`                    |
 | `"mysql"`    | Key-value: `"host=localhost user=root dbname=mydb port=3306"`     |
 | `"mongo"`    | URI: `"mongodb://localhost:27017/mydb"`                           |
+
+MySQL support is compiled in when `mysql_config` is on `PATH` and its include
+directory holds `mysql.h`, either as `mysql/mysql.h` (Homebrew, distribution
+packages) or directly (DBngin, Oracle's installer). Each library directory it
+names is also added as a runtime search path, so a client library installed
+with an `@rpath` name loads. When `mysql_config` names no header, `db` is
+built without MySQL and the build prints a note saying so; the other drivers
+are unaffected.
 
 ### math
 

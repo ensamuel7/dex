@@ -36,12 +36,7 @@ func (g *Generator) genFunction(out *strings.Builder, fn *ast.Function) {
 		if p.Type == ast.TypeString {
 			g.strVars[p.Name] = true
 		}
-		if ast.IsArrayType(p.Type) {
-			g.arrVars[p.Name] = p.Type
-		}
-		if ast.IsStructType(p.Type) {
-			g.structVars[p.Name] = p.Type
-		}
+		g.registerContainerReceiver(p.Name, p.Type)
 		if ast.IsMapType(p.Type) {
 			g.mapVars[p.Name] = p.Type
 		}

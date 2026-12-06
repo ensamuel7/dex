@@ -2,9 +2,11 @@ package checker
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/ensamuel7/dex/ast"
+	"github.com/ensamuel7/dex/resolve"
 )
 
 // nonNullWhen lists the variables a condition proves are not null when it
@@ -373,6 +375,9 @@ func (c *Checker) resolveNamedArgs(e *ast.CallExpr, sig funcSig) error {
 	for i, isUsed := range used {
 		if !isUsed {
 			if sig.DefaultValues[i] != nil {
+				if err := c.checkDefaultNotShadowed(e, sig, i); err != nil {
+					return err
+				}
 				newArgs[i] = sig.DefaultValues[i]
 			} else {
 				return c.errAt(e.Pos, "missing argument for required parameter '%s'", sig.ParamNames[i])
@@ -401,9 +406,53 @@ func (c *Checker) bindArgs(e *ast.CallExpr, sig funcSig) error {
 func (c *Checker) fillDefaultArgs(e *ast.CallExpr, sig funcSig) error {
 	for i := len(e.Args); i < len(sig.Params); i++ {
 		if i < len(sig.DefaultValues) && sig.DefaultValues[i] != nil {
+			if err := c.checkDefaultNotShadowed(e, sig, i); err != nil {
+				return err
+			}
 			e.Args = append(e.Args, sig.DefaultValues[i])
 		} else {
 			return c.errAt(e.Pos, "missing argument for required parameter '%s'", sig.ParamNames[i])
+		}
+	}
+	return nil
+}
+
+// checkDefaultNotShadowed refuses a default that a local at the call would
+// capture. A default is pasted into the call and means what it meant at the top
+// level where it was written; a local of the same name at the call would read
+// instead, and the generated C would agree with it, since a main program's
+// global is emitted under its own name. So `const WAIT = 30000`, `fn wait(ms:
+// int = WAIT)`, and a caller with `let WAIT = -1` quietly waited -1 milliseconds.
+// A module's default cannot be caught this way: its names are prefixed.
+//
+// Only a name read as a value is at risk. A function the default calls is safe
+// already: RenameCCollisions renames a function a local shadows, and the call
+// with it, so refusing one would refuse a program that works.
+func (c *Checker) checkDefaultNotShadowed(e *ast.CallExpr, sig funcSig, i int) error {
+	def := sig.DefaultValues[i]
+	read := map[string]bool{}
+	resolve.VisitExpr(def, func(x ast.Expr) {
+		if id, ok := x.(*ast.Ident); ok {
+			read[id.Name] = true
+		}
+	})
+	var names []string
+	for name := range resolve.FreeNames([]ast.Stmt{&ast.ExprStmt{Expr: def}}) {
+		if read[name] {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		for depth := len(c.scopes) - 1; depth >= 1; depth-- {
+			if _, local := c.scopes[depth][name]; local {
+				param := fmt.Sprintf("parameter %d", i+1)
+				if i < len(sig.ParamNames) {
+					param = "'" + sig.ParamNames[i] + "'"
+				}
+				return c.errAt(e.Pos, "the default for %s of %s() names '%s', which a local here shadows: the default means the top-level '%s', but here it would read the local. Rename the local, or pass %s",
+					param, e.Name, name, name, param)
+			}
 		}
 	}
 	return nil

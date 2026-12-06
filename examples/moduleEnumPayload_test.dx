@@ -1,0 +1,64 @@
+// A payload enum from another module, used by its qualified name, as a value and
+// as a pattern. LANGUAGE.md promises an enum works across modules "in every
+// position a type or a value can appear", and that held for a variant with no
+// payload but not for one with: `payloads.Value.Int(5)` was read as a method
+// `Int` on a module called `payloads.Value`.
+
+import "modules/payloads"
+
+fn size(v: payloads.Value): int {
+    switch (v) {
+        case payloads.Value.Int(n): {
+            return 1
+        }
+        case payloads.Value.Text(s): {
+            return s.len()
+        }
+        case payloads.Value.Pair(a, _): {
+            return 1 + size(a)
+        }
+        default: {
+            return 0
+        }
+    }
+}
+
+fn area(s: payloads.Shape): double {
+    switch (s) {
+        case payloads.Shape.Circle(r): {
+            return 3.0 * r * r
+        }
+        case payloads.Shape.Rect(w, h): {
+            return w * h
+        }
+    }
+}
+
+fn main(): void {
+    let i: payloads.Value = payloads.Value.Int(5)
+    let t: payloads.Value = payloads.Value.Text("hello")
+    let p: payloads.Value = payloads.Value.Pair(i, payloads.Value.Pair(t, payloads.Value.Empty))
+    let e: payloads.Value = payloads.Value.Empty
+
+    assert(size(i) == 1)
+    assert(size(t) == 5)
+    assert(size(p) == 2)
+    assert(size(e) == 0)
+
+    // The module's own functions agree with what was built outside it.
+    assert(payloads.describe(p) == "pair(int 5, pair(text hello, empty))")
+
+    // A variant constructed straight into an argument, and a multi-field one.
+    assert(size(payloads.Value.Text("ab")) == 2)
+    assert(area(payloads.Shape.Rect(2.0, 3.0)) == 6.0)
+    assert(area(payloads.Shape.Circle(1.0)) == 3.0)
+
+    // An array of them.
+    let all: payloads.Value[] = [payloads.Value.Int(1), payloads.Value.Text("xyz")]
+    let total: int = 0
+    foreach (all as v) {
+        total = total + size(v)
+    }
+
+    assert(total == 4)
+}

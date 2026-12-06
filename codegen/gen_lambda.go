@@ -93,12 +93,7 @@ func (g *Generator) genLambdaExpr(out *strings.Builder, e *ast.LambdaExpr) {
 			if p.Type == ast.TypeString {
 				g.strVars[p.Name] = true
 			}
-			if ast.IsArrayType(p.Type) {
-				g.arrVars[p.Name] = p.Type
-			}
-			if ast.IsStructType(p.Type) {
-				g.structVars[p.Name] = p.Type
-			}
+			g.registerContainerReceiver(p.Name, p.Type)
 		}
 
 		// The body's `return` belongs to the lambda, not to the function the
@@ -191,6 +186,11 @@ func (g *Generator) genLambdaExpr(out *strings.Builder, e *ast.LambdaExpr) {
 			newVarTypes[name] = typ
 			if typ == ast.TypeString {
 				newStrVars[name] = true
+			}
+			// A captured or parameter `T[]?` / `S?` is a receiver once the body
+			// narrows it, as registerContainerReceiver arranges elsewhere.
+			if ast.IsOptionalType(typ) {
+				typ = ast.OptionalInnerType(typ)
 			}
 			if ast.IsArrayType(typ) {
 				newArrVars[name] = typ

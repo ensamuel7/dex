@@ -44,7 +44,10 @@ fn main(): void {
     assert(json.of(none).isNull())
     assert(json.of(n).asLong() == 5)
     let doc: json.Value = { some: some, none: none, n: n, made: maybe("b"), absent: maybe(""), both: [some, none] }
-    assert(json.encode(doc) == "{\"some\":\"a!\",\"none\":null,\"n\":5,\"made\":\"b!\",\"absent\":null,\"both\":[\"a!\",null]}")
+    assert(
+        json.encode(doc) ==
+        "{\"some\":\"a!\",\"none\":null,\"n\":5,\"made\":\"b!\",\"absent\":null,\"both\":[\"a!\",null]}"
+    )
 
     // json.encode writes scalars and optionals the same way.
     assert(json.encode(42) == "42")
@@ -55,7 +58,10 @@ fn main(): void {
     assert(json.encode(json.of(home)) == "{\"x\":5,\"y\":6}")
 
     // Optional fields decode null and absent keys as null, and values as values.
-    let m: Member = json.decode("{\"id\":1,\"email\":\"a@b\",\"verifiedAt\":\"2026-01-01\",\"age\":null,\"score\":2.5,\"admin\":false,\"home\":{\"x\":1,\"y\":2}}")
+    let m: Member =
+        json.decode(
+            "{\"id\":1,\"email\":\"a@b\",\"verifiedAt\":\"2026-01-01\",\"age\":null,\"score\":2.5,\"admin\":false,\"home\":{\"x\":1,\"y\":2}}"
+        )
     let at: string? = m.verifiedAt
     assert(at != null && at == "2026-01-01")
     let age: int? = m.age
@@ -68,7 +74,10 @@ fn main(): void {
     assert(visits == null)
     let mh: Point? = m.home
     assert(mh != null && mh.y == 2)
-    assert(json.encode(m) == "{\"id\":1,\"email\":\"a@b\",\"verifiedAt\":\"2026-01-01\",\"age\":null,\"score\":2.5,\"admin\":false,\"visits\":null,\"home\":{\"x\":1,\"y\":2}}")
+    assert(
+        json.encode(m) ==
+        "{\"id\":1,\"email\":\"a@b\",\"verifiedAt\":\"2026-01-01\",\"age\":null,\"score\":2.5,\"admin\":false,\"visits\":null,\"home\":{\"x\":1,\"y\":2}}"
+    )
 
     // Through a json.Value, and checked: a present key of the wrong type is refused.
     let again: Member = json.decode(json.of(m))

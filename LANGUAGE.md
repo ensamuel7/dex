@@ -516,6 +516,19 @@ Array fields are reference-counted like any other array, so they stay valid afte
 the value that supplied them goes out of scope. They also round-trip through
 `json.encode` / `json.decode`.
 
+A field or method the struct does not have is a compile error wherever it is
+named — a read, a write, a struct literal, destructuring, a method call or a
+method value — and the error suggests the nearest name when one is close:
+
+```text
+struct 'Task' has no field or method 'titel'; did you mean 'title'?
+Task has no method 'complet'; did you mean 'complete'?
+```
+
+An object literal is a `json.Value`, not a struct, so the keys of
+`create({ titel: "x" })` are not checked by the compiler; a library that maps them
+onto columns checks them when it runs.
+
 ### Zero values
 
 Omitted fields in struct literals are initialized to their zero value, similar to Go:

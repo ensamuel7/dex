@@ -380,7 +380,7 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 				}
 			}
 			if !found {
-				return 0, c.errAt(e.Pos, "struct '%s' has no field '%s'", ast.DisplayStructName(e.Name), fn)
+				return 0, c.errAt(e.Pos, "struct '%s' has no field '%s'%s", ast.DisplayStructName(e.Name), fn, didYouMean(fn, fieldNames(def)))
 			}
 		}
 		return t, nil
@@ -422,7 +422,7 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 			}
 			return 0, c.errAt(e.Pos, "%s.%s: %s", display, e.Field, why)
 		}
-		return 0, c.errAt(e.Pos, "struct '%s' has no field or method '%s'", ast.DisplayStructName(def.Name), e.Field)
+		return 0, c.errAt(e.Pos, "struct '%s' has no field or method '%s'%s", ast.DisplayStructName(def.Name), e.Field, didYouMean(e.Field, c.memberNames(def)))
 
 	case *ast.SpawnExpr:
 		if e.Body != nil {
@@ -734,7 +734,7 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 					e.ResolvedType = ret
 					return ret, nil
 				}
-				return 0, c.errAt(e.Pos, "%s has no method '%s'", typeName(recvType), e.Name)
+				return 0, c.errAt(e.Pos, "%s has no method '%s'%s", typeName(recvType), e.Name, didYouMean(e.Name, c.methodNames(ast.GetStructDef(recvType))))
 			}
 			return 0, c.errAt(e.Pos, "cannot call method '%s' on a %s expression; assign it to a variable first", e.Name, typeName(recvType))
 		}
@@ -905,6 +905,14 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 			if isVar && ast.IsStructType(varType) {
 				if ret, found, err := c.checkStructMethodCall(e, varType, e.Module); found {
 					return ret, err
+				}
+				// A variable is never a module, so the module paths below can only
+				// misreport it as an unimported one.
+				if !c.userModules[e.Module] {
+					if _, isModule := c.imports[e.Module]; !isModule {
+						def := ast.GetStructDef(varType)
+						return 0, c.errAt(e.Pos, "%s has no method '%s'%s", typeName(varType), e.Name, didYouMean(e.Name, c.methodNames(def)))
+					}
 				}
 			}
 

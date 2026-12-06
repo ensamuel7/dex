@@ -31,8 +31,12 @@ func (c *Checker) checkInterfaceMethodCall(e *ast.CallExpr, ifaceType ast.Type, 
 			return 0, c.errAt(e.Pos, "interface %s declares no methods, so %s.%s() has nothing to call",
 				def.Name, display, e.Name)
 		}
-		return 0, c.errAt(e.Pos, "interface %s has no method '%s' — it declares %s",
-			def.Name, e.Name, strings.Join(names, ", "))
+		plain := make([]string, len(def.Methods))
+		for i, m := range def.Methods {
+			plain[i] = m.Name
+		}
+		return 0, c.errAt(e.Pos, "interface %s has no method '%s'%s — it declares %s",
+			def.Name, e.Name, didYouMean(e.Name, plain), strings.Join(names, ", "))
 	}
 
 	e.IsInterfaceCall = true

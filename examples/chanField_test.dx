@@ -1,0 +1,26 @@
+import "fmt"
+
+struct W {
+    q: string
+    c: chan int
+}
+
+fn make(name: string): W {
+    return W { q: name, c: channel(int) }
+}
+
+fn main(): void {
+    let ws: W[] = []
+    ws.push(make("a"))
+    ws.push(W { q: "b", c: channel(int) })
+    let c: chan int = ws[1].c
+    spawn {
+        send(c, 7)
+    }
+
+    assert(receive(ws[1].c) == 7)
+    let one = make("x")
+    send(one.c, 3)
+    assert(receive(one.c) == 3)
+    fmt.println("ok")
+}

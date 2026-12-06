@@ -1,0 +1,31 @@
+struct Outcome<T> {
+    value: T
+    failed: bool
+}
+
+struct Box<T> {
+    item: T
+}
+
+// A generic struct whose field is a channel of another generic of the same module.
+struct Pending<T> {
+    outcome: chan Outcome<T>
+
+    fn wait(): T {
+        let done: Outcome<T> = receive(outcome)
+        return done.value
+    }
+}
+
+fn start<T>(work: fn(): T): Pending<T> {
+    let outcome = channel(Outcome<T>)
+    spawn {
+        send(outcome, Outcome<T> { value: work(), failed: false })
+    }
+
+    return Pending<T> { outcome: outcome }
+}
+
+fn boxed<T>(item: T): Box<T> {
+    return Box<T> { item: item }
+}

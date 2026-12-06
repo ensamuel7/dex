@@ -805,3 +805,47 @@ func TestVerifyRefusesALostComment(t *testing.T) {
 		t.Fatal("verify accepted output that dropped a comment")
 	}
 }
+
+// TestGenericAtTheEndOfAnAnnotation keeps a type argument list tight where the
+// token after its `>` is the next field's name or a closing brace. Only a
+// followsType token was accepted, so `outcome: chan Outcome<T>` as a struct
+// field became `chan Outcome < T >`.
+func TestGenericAtTheEndOfAnAnnotation(t *testing.T) {
+	src := "struct Pending<T> {\n" +
+		"    outcome: chan Outcome<T>\n" +
+		"    nested: chan Foo<Bar<T>>\n" +
+		"    qualified: concurrency.Pending<long>\n" +
+		"    keyed: map[string, Foo<T>]\n" +
+		"    many: Foo<T>[]\n" +
+		"    maybe: Foo<T>?\n" +
+		"    make: fn(): Foo<T>\n" +
+		"}\n\n" +
+		"struct Q<T> {\n    inner: Box<T>\n}\n\n" +
+		"fn f(a: chan Foo<T>, b: Foo<T>[]): chan Foo<T> {\n" +
+		"    let x: chan Foo<T> = channel()\n" +
+		"    let y: chan Foo<Bar<T>>[] = []\n" +
+		"    let z: Foo<T>? = null\n" +
+		"    let w: concurrency.Pending<Tally>\n" +
+		"    let less = f(a < b, c > d)\n" +
+		"    let cmp = a < b\n" +
+		"    let p = P { a: x < y, b: z > w }\n" +
+		"    return x\n" +
+		"}\n"
+	got := format(t, src)
+	if got != src {
+		t.Errorf("formatted to\n%s\nwant\n%s", got, src)
+	}
+	if again := format(t, got); again != got {
+		t.Errorf("not idempotent:\n%s", again)
+	}
+
+	// A one-line struct ends its last field's type at the `}`.
+	if got := format(t, "struct Q<T> { inner: Box<T> }\n"); got != "struct Q<T> {\n    inner: Box<T>\n}\n" {
+		t.Errorf("one-line struct formatted to\n%s", got)
+	}
+
+	mangled := strings.ReplaceAll(src, "chan Outcome<T>", "chan Outcome < T >")
+	if got := format(t, mangled); !strings.Contains(got, "chan Outcome<T>\n") {
+		t.Errorf("spaced generic was not tightened:\n%s", got)
+	}
+}

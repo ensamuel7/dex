@@ -1,0 +1,62 @@
+import "modules/pendingGen/conc"
+
+struct Tally {
+    n: long
+}
+
+struct Jobs {
+    running: conc.Pending<Tally>[]
+}
+
+fn total(ps: conc.Pending<long>[]): long {
+    let sum: long = 0
+    foreach (ps as p) {
+        sum = sum + p.wait()
+    }
+
+    return sum
+}
+
+fn main(): void {
+    // A module's generic named explicitly, with a scalar and with this file's struct.
+    let one: conc.Pending<long> = conc.start(fn(): long {
+        return 5
+    })
+    assert(one.wait() == 5)
+
+    let tally: conc.Pending<Tally> = conc.start(fn(): Tally {
+        return Tally { n: 4 }
+    })
+    assert(tally.wait().n == 4)
+
+    // Arrays of them, as a local, a parameter and a field.
+    let longs: conc.Pending<long>[] = []
+    for (let k: long = 1; k <= 3; k++) {
+        longs.push(conc.start(fn(): long {
+            return k * 10
+        }))
+    }
+
+    assert(total(longs) == 60)
+
+    let jobs = Jobs { running: [] }
+    jobs.running.push(conc.start(fn(): Tally {
+        return Tally { n: 7 }
+    }))
+    assert(jobs.running[0].wait().n == 7)
+
+    // Nested type arguments.
+    let nested: conc.Pending<conc.Box<Tally>> = conc.start(fn(): conc.Box<Tally> {
+        return conc.boxed(Tally { n: 9 })
+    })
+    assert(nested.wait().item.n == 9)
+
+    let three: long = 3
+    let deep: conc.Box<conc.Box<long>> = conc.boxed(conc.boxed(three))
+    assert(deep.item.item == 3)
+
+    let names: conc.Pending<string[]> = conc.start(fn(): string[] {
+        return ["a", "b"]
+    })
+    assert(names.wait().len() == 2)
+}

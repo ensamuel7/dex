@@ -152,12 +152,30 @@ func (p *printer) markGenerics() {
 		if j >= len(p.it) || depth != 0 || j == i+1 {
 			continue
 		}
-		if j+1 < len(p.it) && !followsType(p.it[j+1].kind) {
+		if j+1 < len(p.it) && !followsType(p.it[j+1].kind) && !p.endsTypeAnnotation(i, j) {
 			continue
 		}
 
 		p.generic[i], p.generic[j] = true, true
 	}
+}
+
+// endsTypeAnnotation accepts a type argument list closing at gt that ends an
+// annotation: `outcome: chan Outcome<T>` as a struct field, or the last field
+// of `struct Q<T> { inner: Box<T> }`. The token after it is then the next
+// field's name or a brace, which followsType must refuse in an expression. The
+// name before the `<` has to follow a `:` or `chan`, and the list has to end
+// its line or its braces, so `x: a < b, c > d` stays a comparison.
+func (p *printer) endsTypeAnnotation(lt, gt int) bool {
+	k := lt - 1
+	for k > 0 && (p.it[k].kind == token.TokenIdent || p.it[k].kind == token.TokenDot) {
+		k--
+	}
+	if k == lt-1 || (p.it[k].kind != token.TokenColon && p.it[k].kind != token.TokenChan) {
+		return false
+	}
+	next := p.it[gt+1]
+	return next.kind == token.TokenRBrace || next.line > p.it[gt].end
 }
 
 // startsSegment answers where one line's worth of tokens ends and the next
@@ -462,7 +480,7 @@ func followsType(k token.TokenKind) bool {
 	switch k {
 	case token.TokenLParen, token.TokenLBrace, token.TokenAssign, token.TokenRParen,
 		token.TokenComma, token.TokenRBracket, token.TokenGt, token.TokenSemicolon,
-		token.TokenLBracket, token.TokenThrows:
+		token.TokenLBracket, token.TokenThrows, token.TokenQuestion:
 		return true
 	}
 	return false

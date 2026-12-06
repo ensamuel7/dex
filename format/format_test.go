@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ensamuel7/dex/lexer"
 )
 
 func format(t *testing.T, src string) string {
@@ -546,5 +548,158 @@ func TestOneLinkIsNotAChain(t *testing.T) {
 	}
 	if again := format(t, got); again != got {
 		t.Errorf("not idempotent:\n%s", again)
+	}
+}
+
+// A comment between two links used to end the statement: the chain before it
+// collapsed onto one line and the links after it lost their indent, printed as
+// if `.withRouting(..)` began a statement of its own.
+func TestCommentsInsideAChainKeepItsIndent(t *testing.T) {
+	cases := []struct{ name, src string }{
+		{"before the first link", `fn main(): void {
+    let b: Builder = app.configure()
+        // the config goes first
+        .withConfig([one])
+        .withRouting([two])
+}
+`},
+		{"between links", `fn main(): void {
+    let b: Builder = app.configure()
+        .withConfig([one])
+        // left off on purpose
+        // .withMiddleware([timing])
+        .withRouting([two])
+}
+`},
+		{"after the last link", `fn main(): void {
+    let b: Builder = app.configure()
+        // config
+        .withConfig([one])
+        .withRouting([two]) // the last one
+    // then run it
+    run(b)
+}
+`},
+		{"trailing comment on a link", `fn main(): void {
+    let b: Builder = app.configure() // starts empty
+        .withConfig([one]) // then config
+        .withRouting([two])
+}
+`},
+		{"a single link with a comment", `fn main(): void {
+    let b: Builder = app.configure()
+        // .withConfig([one])
+        .withRouting([two])
+}
+`},
+		{"a bare statement chain", `fn main(): void {
+    build()
+        .where(x)
+        // .limit(1)
+        .run()
+}
+`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) { assertFormats(t, c.src, c.src) })
+	}
+}
+
+// The comment and the links after it take the chain's indent even when the
+// author wrote them at the statement's.
+func TestCommentInAChainIsReindented(t *testing.T) {
+	in := `fn main(): void {
+    let b: Builder = app.configure().withConfig([one])
+    // left off
+    .withRouting([two])
+}
+`
+	want := `fn main(): void {
+    let b: Builder = app.configure()
+        .withConfig([one])
+        // left off
+        .withRouting([two])
+}
+`
+	assertFormats(t, in, want)
+}
+
+// A commented-out import is still one of the group: no blank line splits it off.
+func TestCommentedImportStaysInTheGroup(t *testing.T) {
+	src := `import "savy/foundation/app"
+// import "@/app/http/middleware/serverTiming"
+import "@/config/app" as "appConfig"
+
+fn main(): void {}
+`
+	assertFormats(t, src, src)
+
+	after := "import \"a\"\n// import \"b\"\n\nfn main(): void {}\n"
+	assertFormats(t, after, after)
+
+	// A comment that leads straight into the declaration belongs to it.
+	assertFormats(t, "import \"a\"\n// main runs\nfn main(): void {}\n",
+		"import \"a\"\n\n// main runs\nfn main(): void {}\n")
+}
+
+// BridgeBoard's bootstrap file, exactly: already formatted, so unchanged.
+func TestBootstrapChainIsUnchanged(t *testing.T) {
+	src := `import "savy/foundation/app"
+// import "@/app/http/middleware/serverTiming"
+import "@/config/app" as "appConfig"
+import "@/config/database" as "databaseConfig"
+import "@/config/queue" as "queueConfig"
+import "@/config/cache" as "cacheConfig"
+import "@/config/broadcasting" as "broadcastingConfig"
+import "@/config/mail" as "mailConfig"
+import "@/config/filesystems" as "filesystemsConfig"
+import "@/routes/api"
+import "@/routes/console"
+import "@/routes/channels"
+import "@/app/jobs/jobs"
+import "@/app/events/events"
+import "@/database/migrations"
+import "@/database/seeders/databaseSeeder"
+
+fn create(): app.Application throws Exception {
+    let builder: app.Builder = app.configure()
+        .withConfig([
+            appConfig.load,
+            databaseConfig.load,
+            queueConfig.load,
+            cacheConfig.load,
+            broadcastingConfig.load,
+            mailConfig.load,
+            filesystemsConfig.load
+        ])
+        // Left off on purpose: it shows how a middleware is applied to every request. For a few routes, pass it to a
+        // group or a guard instead: api.middleware([serverTiming.handle]).
+        // .withMiddleware([serverTiming.handle])
+        .withRouting([api.register])
+        .withMigrations([migrations.register])
+        .withSeeders([databaseSeeder.run])
+        .withJobs([jobs.register])
+        .withEvents([events.register])
+        .withSchedule([console.register])
+        .withBroadcasting([channels.register])
+
+    return builder.create()
+}
+`
+	assertFormats(t, src, src)
+}
+
+// The formatter must never lose a comment. verify compares comments like any
+// other token, so output missing one is refused rather than written.
+func TestVerifyRefusesALostComment(t *testing.T) {
+	src := "fn main(): void {\n    a()\n        // keep me\n        .b()\n}\n"
+	lx := lexer.NewWithFile(src, "test.dx")
+	lx.KeepComments = true
+	raw, err := lx.Tokenize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := verify(raw, "fn main(): void {\n    a().b()\n}\n", "test.dx"); err == nil {
+		t.Fatal("verify accepted output that dropped a comment")
 	}
 }

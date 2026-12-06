@@ -146,7 +146,7 @@ func (p *printer) wantsBlankBefore(prevIdx, curIdx, indent int) bool {
 		return false
 	}
 	if p.it[p.segStart[prevIdx]].kind == token.TokenImport && p.it[curIdx].kind != token.TokenImport {
-		return true
+		return !p.commentsJoinImports(curIdx)
 	}
 	if p.it[curIdx].kind == token.TokenConst && p.it[p.segStart[prevIdx]].kind == token.TokenConst {
 		// A run of related constants is written as a run on purpose. Only
@@ -165,6 +165,23 @@ func (p *printer) wantsBlankBefore(prevIdx, curIdx, indent int) bool {
 		return false
 	}
 	return declStart(p.it[curIdx].kind)
+}
+
+// commentsJoinImports reports whether the comments starting at i, directly
+// under an import, are part of the import group: a commented-out import is
+// still one of the group, whether more imports follow it or a blank line does.
+func (p *printer) commentsJoinImports(i int) bool {
+	if p.it[i].kind != token.TokenComment {
+		return false
+	}
+	k := i
+	for k+1 < len(p.it) && p.it[k+1].kind == token.TokenComment {
+		k++
+	}
+	if k+1 >= len(p.it) || p.it[k+1].kind == token.TokenImport {
+		return true
+	}
+	return p.it[k+1].line-p.it[k].end >= 2
 }
 
 func (p *printer) closesStatementBlock(prevIdx, curIdx int) bool {
@@ -255,14 +272,18 @@ func (p *printer) broken(lo, hi, cont int) {
 		return
 	}
 
-	if links := p.chainLinks(lo, hi); len(links) >= MinChainLinks {
+	if links := p.chainLinks(lo, hi); p.breaksAsChain(lo, hi, links) {
 		p.chain(lo, hi, links)
 		return
 	}
 
 	for k := lo; k < hi; {
 		// After a comment the line has already been ended, so nothing separates.
-		if k > lo && p.space(k) && p.it[k-1].kind != token.TokenComment {
+		// A comment the author wrote on a line of its own stays on one.
+		if k > lo && p.it[k].kind == token.TokenComment && p.it[k-1].kind != token.TokenComment &&
+			p.it[k].line > p.it[k-1].end {
+			p.newline(cont)
+		} else if k > lo && p.space(k) && p.it[k-1].kind != token.TokenComment {
 			p.write(" ")
 		}
 
@@ -355,7 +376,7 @@ func (p *printer) preferGroup(op, hi, cont int) bool {
 	// So does a method chain: `let q = from("t")` keeps the name with what it
 	// is given, and the links go one per line below it, instead of `let q =`
 	// left hanging above the whole chain.
-	if len(p.chainLinks(op+1, hi)) >= MinChainLinks {
+	if p.breaksAsChain(op+1, hi, p.chainLinks(op+1, hi)) {
 		return true
 	}
 	// Otherwise the right-hand side going to its own line is the better of the
@@ -387,6 +408,10 @@ func (p *printer) preferGroup(op, hi, cont int) bool {
 // split: in `q.from("books").where(..)` the first dot follows an identifier, so
 // `q.from("books")` is the head, and a module qualifier or a field access
 // (`q.col`, `self.cols`) is never mistaken for a link.
+//
+// Comments between two links belong to the link after them, so a link starts
+// at the first comment on a line of its own above its dot. A comment on the
+// same line as the end of the previous link stays with that link.
 func (p *printer) chainLinks(lo, hi int) []int {
 	var links []int
 	depth := 0
@@ -397,14 +422,47 @@ func (p *printer) chainLinks(lo, hi int) []int {
 		case isCloser(p.it[k].kind):
 			depth--
 		case depth == 0 && k > lo && k+2 < hi && p.it[k].kind == token.TokenDot:
-			prev := p.it[k-1].kind
+			j := k - 1
+			for j > lo && p.it[j].kind == token.TokenComment {
+				j--
+			}
+			prev := p.it[j].kind
 			if (prev == token.TokenRParen || prev == token.TokenRBracket) &&
 				p.it[k+1].kind == token.TokenIdent && p.it[k+2].kind == token.TokenLParen {
-				links = append(links, k)
+				start := j + 1
+				if start < k && p.it[start].line == p.it[j].end {
+					start++
+				}
+				links = append(links, start)
 			}
 		}
 	}
 	return links
+}
+
+// breaksAsChain decides whether a segment that does not fit is laid out one
+// link per line. A comment between the links settles it even for a single
+// link: the comment needs a line of its own, and that line has to be inside the
+// chain, at its indent, for the link after it to read as part of it.
+func (p *printer) breaksAsChain(lo, hi int, links []int) bool {
+	if len(links) >= MinChainLinks {
+		return true
+	}
+	if len(links) == 0 {
+		return false
+	}
+	depth := 0
+	for k := lo; k < hi; k++ {
+		switch {
+		case isOpener(p.it[k].kind):
+			depth++
+		case isCloser(p.it[k].kind):
+			depth--
+		case depth == 0 && p.it[k].kind == token.TokenComment && p.codeAfter(k, hi):
+			return true
+		}
+	}
+	return false
 }
 
 // chain lays out a method chain that does not fit: the head stays where it is,

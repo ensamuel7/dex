@@ -169,11 +169,11 @@ func (p *printer) markGenerics() {
 func (p *printer) startsSegment(i int) bool {
 	prev, cur := p.it[i-1], p.it[i]
 
-	if prev.kind == token.TokenComment {
-		return true
+	if cur.kind == token.TokenComment && cur.line == prev.end {
+		return false
 	}
-	if cur.kind == token.TokenComment {
-		return cur.line > prev.end
+	if prev.kind == token.TokenComment || cur.kind == token.TokenComment {
+		return !p.commentInStatement(i)
 	}
 
 	if prev.kind == token.TokenLBrace && p.block[i-1] {
@@ -197,6 +197,26 @@ func (p *printer) startsSegment(i int) bool {
 		return false
 	}
 	return cur.line > prev.end && canEnd(prev.kind) && canStart(cur.kind)
+}
+
+// commentInStatement reports whether the comments around i sit inside one
+// statement rather than between two: the code after them continues at a dot, as
+// in a method chain with a link commented out. Ending the segment at such a
+// comment cut the chain in two, and the half after it was printed as a
+// statement of its own.
+func (p *printer) commentInStatement(i int) bool {
+	a := i - 1
+	for a >= 0 && p.it[a].kind == token.TokenComment {
+		a--
+	}
+	b := i
+	for b < len(p.it) && p.it[b].kind == token.TokenComment {
+		b++
+	}
+	if a < 0 || b >= len(p.it) || p.it[b].kind != token.TokenDot {
+		return false
+	}
+	return !(p.it[a].kind == token.TokenLBrace && p.block[a])
 }
 
 // isBlockBrace separates a brace that opens a body from one that opens a struct,

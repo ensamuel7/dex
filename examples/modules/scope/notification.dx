@@ -1,0 +1,7 @@
+struct Notification {
+    id: string
+}
+
+fn make(id: string): Notification {
+    return Notification { id: id }
+}

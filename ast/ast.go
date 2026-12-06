@@ -513,6 +513,9 @@ type ModuleScope struct {
 	Module string
 	// Aliases is the file's import names, as the parser resolves types by.
 	Aliases map[string]string
+	// Imports is the modules the file imports, by identity: the ones its bare
+	// type names may resolve to.
+	Imports map[string]bool
 	// Renames is what the module's calls are renamed by (imports and external
 	// blocks), and OwnNames its top-level names, which are prefixed.
 	Renames  map[string]string

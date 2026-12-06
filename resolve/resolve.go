@@ -185,6 +185,40 @@ func fileAliases(mod *Mod, refs []ImportRef, dir, file string, ids map[string]st
 	return aliases, nil
 }
 
+// fileImports is the identities of the user modules a file imports: the
+// modules whose types its bare type names may resolve to.
+func fileImports(mod *Mod, refs []ImportRef, dir string, ids map[string]string) map[string]bool {
+	modules := map[string]bool{}
+	for _, ref := range expandedImports(mod, dir, refs) {
+		if stdlib.Lookup(ref.Path) != nil {
+			continue
+		}
+		target, err := importFile(mod, dir, ref.Path)
+		if err != nil {
+			continue
+		}
+		abs, err := filepath.Abs(target)
+		if err != nil {
+			continue
+		}
+		if id, ok := ids[abs]; ok {
+			modules[id] = true
+		} else {
+			modules[LocalName(ref)] = true
+		}
+	}
+	return modules
+}
+
+// ModuleImports is fileImports for a program's main file.
+func ModuleImports(imports []ImportRef, sourceDir string) (map[string]bool, error) {
+	mod, err := FindMod(sourceDir)
+	if err != nil {
+		return nil, err
+	}
+	return fileImports(mod, imports, sourceDir, moduleIdentities(mod, imports, sourceDir)), nil
+}
+
 func ModuleAliases(imports []ImportRef, sourceDir, file string) (map[string]string, error) {
 	mod, err := FindMod(sourceDir)
 	if err != nil {
@@ -757,11 +791,13 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	}
 
 	typeNames := stdlib.ModuleTypesForImports(importPaths)
+	imports := fileImports(r.mod, subImports, modDir, r.ids)
 	p := parser.New(tokens)
 	// This file declares `moduleName`, so its own types register under it and a
 	// bare reference inside it resolves to its own first.
 	p.SetModule(moduleName)
 	p.SetModuleAliases(aliases)
+	p.SetImports(imports)
 	for _, name := range typeNames {
 		p.AddStructName(name)
 	}
@@ -829,7 +865,7 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 		funcs[gd.Name] = true
 	}
 	moduleFunctions[moduleName] = funcs
-	scope := &ast.ModuleScope{Module: moduleName, Aliases: aliases, Renames: names, OwnNames: ownNames, StdTypes: typeNames}
+	scope := &ast.ModuleScope{Module: moduleName, Aliases: aliases, Imports: imports, Renames: names, OwnNames: ownNames, StdTypes: typeNames}
 	if program.ModuleScopes == nil {
 		program.ModuleScopes = map[string]*ast.ModuleScope{}
 	}
@@ -1575,10 +1611,8 @@ func (in Instantiator) InstantiateFunc(name string, args []ast.Type) (*ast.Funct
 func (in Instantiator) InstantiateMethod(owner *ast.StructDef, decl *ast.GenericDecl, args []ast.Type) (*ast.Function, []ast.Function, []ast.StructDef, error) {
 	flat := parser.MangleGenericName(decl.Name, args)
 	scope := in.Program.ModuleScopes[decl.Module]
-	var aliases map[string]string
-	var stdTypes []string
-	if decl.Module != "" && scope != nil {
-		aliases, stdTypes = scope.Aliases, scope.StdTypes
+	if decl.Module == "" {
+		scope = nil
 	}
 	// An instance another file's parser built is already the program's; this
 	// parser has to know it too, or it would build it a second time.
@@ -1587,7 +1621,7 @@ func (in Instantiator) InstantiateMethod(owner *ast.StructDef, decl *ast.Generic
 		built[sd.Name] = true
 		in.Parser.AddStructName(sd.Name)
 	}
-	fn, made, err := in.Parser.InstantiateMethod(decl, args, flat, aliases, stdTypes)
+	fn, made, err := in.Parser.InstantiateMethod(decl, args, flat, scope)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -1607,7 +1641,7 @@ func (in Instantiator) InstantiateMethod(owner *ast.StructDef, decl *ast.Generic
 		sd.GenericMethods = append(sd.GenericMethods, ast.GenericDecl{Name: m.Name})
 	}
 	var fns []ast.Function
-	if decl.Module != "" && scope != nil {
+	if scope != nil {
 		fns = methodsInScope([]ast.StructDef{sd}, scope)
 	} else {
 		fns = flattenMethods([]ast.StructDef{sd})
@@ -1854,7 +1888,7 @@ func mergeModuleGenerics(program, modProgram *ast.Program, scope *ast.ModuleScop
 // ordinary functions: its imports by the module's names, its own functions and
 // globals to their flat names.
 func (in Instantiator) instantiateModuleFunc(name string, mg *ast.ModuleGeneric, args []ast.Type) (*ast.Function, []ast.StructDef, error) {
-	fn, structs, err := in.Parser.InstantiateDecl(&mg.Decl, args, parser.MangleGenericName(name, args), mg.Aliases, mg.StdTypes)
+	fn, structs, err := in.Parser.InstantiateDecl(&mg.Decl, args, parser.MangleGenericName(name, args), mg.ModuleScope)
 	if err != nil || fn == nil {
 		return fn, structs, err
 	}
@@ -1876,13 +1910,19 @@ func registerStructTemplates(mod *Mod, tokens []token.Token, module, filePath st
 	}
 
 	refs := ExtractImports(tokens)
-	aliases, _ := fileAliases(mod, refs, filepath.Dir(filePath), filePath, ids)
+	dir := filepath.Dir(filePath)
+	aliases, _ := fileAliases(mod, refs, dir, filePath, ids)
 	paths := make([]string, 0, len(refs))
 	for _, ref := range refs {
 		paths = append(paths, ref.Path)
 	}
-	stdTypes := stdlib.ModuleTypesForImports(paths)
+	scope := &ast.ModuleScope{
+		Module:   module,
+		Aliases:  aliases,
+		Imports:  fileImports(mod, refs, dir, ids),
+		StdTypes: stdlib.ModuleTypesForImports(paths),
+	}
 	for _, decl := range decls {
-		parser.RegisterModuleStructTemplate(decl, aliases, stdTypes)
+		parser.RegisterModuleStructTemplate(decl, scope)
 	}
 }

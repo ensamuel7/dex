@@ -18,15 +18,14 @@ import (
 var moduleStructTemplates = map[string]structTemplate{}
 
 type structTemplate struct {
-	decl     *ast.GenericDecl
-	aliases  map[string]string
-	stdTypes []string
+	decl  *ast.GenericDecl
+	scope *ast.ModuleScope
 }
 
 // RegisterModuleStructTemplate records a module's generic struct under its flat
-// name (`route_Guarded`).
-func RegisterModuleStructTemplate(decl *ast.GenericDecl, aliases map[string]string, stdTypes []string) {
-	moduleStructTemplates[ast.QualifiedStructName(decl.Module, decl.Name)] = structTemplate{decl: decl, aliases: aliases, stdTypes: stdTypes}
+// name (`route_Guarded`), with the scope an instance of it is read in.
+func RegisterModuleStructTemplate(decl *ast.GenericDecl, scope *ast.ModuleScope) {
+	moduleStructTemplates[ast.QualifiedStructName(decl.Module, decl.Name)] = structTemplate{decl: decl, scope: scope}
 }
 
 // CaptureGenericStructs returns the generic structs a module's file declares,

@@ -1,0 +1,14 @@
+import "task" as "Task"
+
+// Task's import declares an Assignee too, but this file does not import it.
+struct Assignee {
+    name: string
+}
+
+fn count(t: Task): int {
+    return t.owners.len()
+}
+
+fn named(name: string): Assignee {
+    return Assignee { name: name }
+}

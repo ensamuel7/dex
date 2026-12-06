@@ -1,0 +1,20 @@
+import "task" as "TaskAlias"
+import "assignee"
+
+struct Sizer {
+    fn measure<T>(t: TaskAlias.Task, x: T): string {
+        let first: Assignee = t.owners[0]
+        return "${x}:${first.id}:${t.owners.len()}"
+    }
+}
+
+fn sizer(): Sizer {
+    return Sizer {}
+}
+
+forward sizer()
+
+fn size<T>(t: TaskAlias.Task, x: T): string {
+    let first: Assignee = t.owners[0]
+    return "${x}:${first.id}:${t.owners.len()}"
+}

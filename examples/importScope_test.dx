@@ -1,0 +1,20 @@
+import "modules/scope/task" as "Task"
+import "modules/scope/res"
+import "modules/scope/inbox"
+import "modules/scope/gen"
+
+fn main(): void {
+    // A file's bare type names resolve through its own imports only: task's
+    // Assignee is not in scope here or in res, so neither is ambiguous.
+    assert(res.count(Task.make()) == 1)
+    let a: Assignee = res.named("ada")
+    assert(a.name == "ada")
+
+    assert(inbox.latest().id == "n1")
+    assert(inbox.mail() == "sent mail")
+
+    // A generic function and a generic method, through forward, read their
+    // types in gen's scope: its alias for task, and its own import of assignee.
+    assert(gen.size(Task.make(), 7) == "7:1:1")
+    assert(gen.measure(Task.make(), "x") == "x:1:1")
+}

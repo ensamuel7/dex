@@ -1,0 +1,9 @@
+import "assignee" as "Assignee"
+
+struct Task {
+    owners: Assignee[]
+}
+
+fn make(): Task {
+    return Task { owners: [Assignee { id: 1 }] }
+}

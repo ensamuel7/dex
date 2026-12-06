@@ -1,0 +1,7 @@
+struct Notification {
+    kind: string
+}
+
+fn send(n: Notification): string {
+    return "sent " + n.kind
+}

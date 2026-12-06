@@ -287,9 +287,28 @@ func (p *Parser) childParser(decl *ast.GenericDecl, sub genericSubst) *Parser {
 	child.genericFuncs = p.genericFuncs
 	child.instantiatedStructs = p.instantiatedStructs
 	child.localAliases = p.localAliases
+	child.moduleAliases = p.moduleAliases
+	child.imports = p.imports
 	child.module = decl.Module
 	child.subst = sub
 	return child
+}
+
+// readAs makes a child parser read its template in the scope of the module
+// that declared it, not the file that named it: the module's import names, the
+// modules it imports and its stdlib types. A nil scope, the main program's,
+// leaves the child as it is.
+func (p *Parser) readAs(scope *ast.ModuleScope) {
+	if scope == nil {
+		return
+	}
+	p.moduleAliases = scope.Aliases
+	p.imports = scope.Imports
+	// Added to the shared map rather than a copy: an instantiation this makes
+	// has to be seen by the next one, or a struct both name is built twice.
+	for _, name := range scope.StdTypes {
+		p.structNames[name] = true
+	}
 }
 
 // substFor binds a template's type parameters to the arguments given.
@@ -344,10 +363,7 @@ func (p *Parser) instantiateTemplate(decl *ast.GenericDecl, tmpl *structTemplate
 
 	child := p.childParser(decl, substFor(decl, args, MangleGenericName(name, args)))
 	if tmpl != nil {
-		child.moduleAliases = tmpl.aliases
-		for _, n := range tmpl.stdTypes {
-			child.structNames[n] = true
-		}
+		child.readAs(tmpl.scope)
 	}
 	sd, err := child.parseStructDef()
 	if err != nil {
@@ -408,21 +424,16 @@ func (p *Parser) InstantiateFunc(name string, args []ast.Type) (*ast.Function, [
 }
 
 // InstantiateDecl instantiates a template this parser did not capture — a user
-// module's — under the flat name given, resolving its types through that
-// module's import names.
-func (p *Parser) InstantiateDecl(decl *ast.GenericDecl, args []ast.Type, flat string, moduleAliases map[string]string, stdTypes []string) (*ast.Function, []ast.StructDef, error) {
+// module's — under the flat name given, resolving its types in that module's
+// scope.
+func (p *Parser) InstantiateDecl(decl *ast.GenericDecl, args []ast.Type, flat string, scope *ast.ModuleScope) (*ast.Function, []ast.StructDef, error) {
 	if len(args) != len(decl.TypeParams) {
 		return nil, nil, fmt.Errorf("%s takes %d type argument(s), got %d", decl.Name, len(decl.TypeParams), len(args))
 	}
 
 	before := len(*p.instantiatedStructs)
 	child := p.childParser(decl, substFor(decl, args, flat))
-	child.moduleAliases = moduleAliases
-	// Added to the shared map rather than a copy: an instantiation this makes
-	// has to be seen by the next one, or a struct both name is built twice.
-	for _, name := range stdTypes {
-		child.structNames[name] = true
-	}
+	child.readAs(scope)
 	fn, err := child.parseFunction()
 	if err != nil {
 		return nil, nil, err
@@ -570,7 +581,6 @@ func (p *Parser) captureGenericMethod(isPrivate bool) (*ast.GenericDecl, error) 
 		sub.types[tp] = ast.RegisterTypeParam(tp)
 	}
 	child := p.childParser(decl, sub)
-	child.moduleAliases = p.moduleAliases
 	child.advance() // 'fn'
 	child.advance() // name
 	if _, err := child.parseTypeParamList(); err != nil {
@@ -614,23 +624,16 @@ func methodSubst(decl *ast.GenericDecl, args []ast.Type, flat string) genericSub
 }
 
 // InstantiateMethod re-parses a generic method with its type parameters bound,
-// as a method named flat. moduleAliases and stdTypes are the declaring
-// module's, as InstantiateDecl takes them; nil for the main program's.
-func (p *Parser) InstantiateMethod(decl *ast.GenericDecl, args []ast.Type, flat string, moduleAliases map[string]string, stdTypes []string) (*ast.Function, []ast.StructDef, error) {
+// as a method named flat. scope is the declaring module's, as InstantiateDecl
+// takes it; nil for the main program's.
+func (p *Parser) InstantiateMethod(decl *ast.GenericDecl, args []ast.Type, flat string, scope *ast.ModuleScope) (*ast.Function, []ast.StructDef, error) {
 	if len(args) != len(decl.TypeParams) {
 		return nil, nil, fmt.Errorf("%s takes %d type argument(s), got %d", decl.Name, len(decl.TypeParams), len(args))
 	}
 
 	before := len(*p.instantiatedStructs)
 	child := p.childParser(decl, methodSubst(decl, args, flat))
-	if moduleAliases != nil {
-		child.moduleAliases = moduleAliases
-	} else {
-		child.moduleAliases = p.moduleAliases
-	}
-	for _, name := range stdTypes {
-		child.structNames[name] = true
-	}
+	child.readAs(scope)
 	fn, err := child.parseFunctionDecl(true)
 	if err != nil {
 		return nil, nil, err

@@ -1058,6 +1058,9 @@ func seedParserModuleTypes(p *parser.Parser, tokens []token.Token, sourceDir str
 		if aliases, err := resolve.ModuleAliases(resolve.ExtractImports(tokens), sourceDir, ""); err == nil {
 			p.SetModuleAliases(aliases)
 		}
+		if imports, err := resolve.ModuleImports(resolve.ExtractImports(tokens), sourceDir); err == nil {
+			p.SetImports(imports)
+		}
 	}
 	p.AddStructName("Exception") // built-in Exception type
 	// Telling the parser the name exists is not the same as registering the

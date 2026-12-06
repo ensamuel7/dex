@@ -878,7 +878,18 @@ let theirs: signupController.SignupController = signupController.new(7)
 ```
 
 Two *modules* declaring the same name is still an ambiguity error when the
-bare name is used, because neither is the file's own.
+bare name is used, because neither is the file's own. Only the modules the
+file imports count: a type declared by a module that some other file imports
+is not in scope here, so it never collides. An import named like a type it
+declares settles the name, since the file has said which module it means:
+
+```dex
+import "savy/notifications/notify"            // declares Notification
+import "@/app/models/notification" as "Notification"
+
+let recent: Notification[] = Notification.of(me.id).get()   // the model's
+let sent: notify.Notification = notify.Notification { kind: "mail" }
+```
 
 ### Interfaces across modules
 

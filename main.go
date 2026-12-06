@@ -481,10 +481,15 @@ func frontend(filename string) (*ast.Program, error) {
 	if err != nil {
 		return nil, err
 	}
+	imports, err := resolve.ModuleImports(resolve.ExtractImports(tokens), absSourceDir)
+	if err != nil {
+		return nil, err
+	}
 
 	// Parse
 	p := parser.New(tokens)
 	p.SetModuleAliases(aliases)
+	p.SetImports(imports)
 	for _, name := range typeNames {
 		p.AddStructName(name)
 	}

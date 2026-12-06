@@ -36,6 +36,11 @@ type Parser struct {
 	// several candidates is ambiguous and says so, rather than silently
 	// resolving to whichever registered last.
 	candidates map[string][]string
+	// imports is the modules this file imports, by identity. A candidate from
+	// any other module is not in scope, so it neither resolves a bare name nor
+	// makes one ambiguous. nil, for a file parsed without its imports
+	// resolved, leaves every candidate in scope.
+	imports map[string]bool
 	// Generic templates captured as tokens, by name, and the substitution in
 	// force while one is being re-parsed for an instantiation. Both are shared
 	// with a child parser so a template can instantiate another one.
@@ -78,6 +83,11 @@ func (p *Parser) SetModule(name string) {
 
 func (p *Parser) SetModuleAliases(aliases map[string]string) {
 	p.moduleAliases = aliases
+}
+
+// SetImports names the modules this file imports, by identity.
+func (p *Parser) SetImports(modules map[string]bool) {
+	p.imports = modules
 }
 
 func (p *Parser) moduleIdentity(qualifier string) string {
@@ -142,7 +152,10 @@ func (p *Parser) resolveTypeName(name string) (string, error) {
 		// main program's did not.
 		return name, nil
 	}
-	switch cands := p.candidates[name]; len(cands) {
+	if flat, ok := p.importNamedType(name); ok {
+		return flat, nil
+	}
+	switch cands := p.visibleCandidates(name); len(cands) {
 	case 0:
 		return name, nil
 	case 1:
@@ -173,6 +186,55 @@ func (p *Parser) expectTypeRef() (string, error) {
 	return "", p.errorf("unknown type '%s.%s'", name, member)
 }
 
+// importNamedType is the type an import declares under the name this file
+// gives the import: with `import "models/notification" as "Notification"`, a
+// bare `Notification` is that module's, even when another import also declares
+// one. The file has already said which module the name means.
+func (p *Parser) importNamedType(name string) (string, bool) {
+	module := p.moduleIdentity(name)
+	if !p.imports[module] {
+		return "", false
+	}
+	if _, aliased := p.moduleAliases[name]; !aliased {
+		// The module's identity, but this file may call it something else.
+		for _, id := range p.moduleAliases {
+			if id == module {
+				return "", false
+			}
+		}
+	}
+	flat := ast.QualifiedStructName(module, name)
+	return flat, p.structNames[flat] || p.enumNames[flat] || p.interfaceNames[flat]
+}
+
+// visibleCandidates is the candidates for a bare name that come from this
+// file's own module or one it imports. Another file's import is not this
+// file's: a type its imports never declare cannot collide with one they do.
+func (p *Parser) visibleCandidates(name string) []string {
+	if p.imports == nil {
+		return p.candidates[name]
+	}
+	var visible []string
+	for _, flat := range p.candidates[name] {
+		if p.inScope(name, flat) {
+			visible = append(visible, flat)
+		}
+	}
+	return visible
+}
+
+func (p *Parser) inScope(name, flat string) bool {
+	if p.module != "" && ast.QualifiedStructName(p.module, name) == flat {
+		return true
+	}
+	for module := range p.imports {
+		if ast.QualifiedStructName(module, name) == flat {
+			return true
+		}
+	}
+	return false
+}
+
 // modulesOf lists the modules a set of candidates came from, for the message.
 func modulesOf(flats []string) string {
 	names := make([]string, 0, len(flats))
@@ -192,7 +254,7 @@ func (p *Parser) knownEnumName(name string) bool {
 	if p.module != "" && p.enumNames[ast.QualifiedStructName(p.module, name)] {
 		return true
 	}
-	for _, flat := range p.candidates[name] {
+	for _, flat := range p.visibleCandidates(name) {
 		if p.enumNames[flat] {
 			return true
 		}
@@ -212,7 +274,7 @@ func (p *Parser) knownTypeName(name string) bool {
 			return true
 		}
 	}
-	return len(p.candidates[name]) > 0
+	return len(p.visibleCandidates(name)) > 0
 }
 
 func (p *Parser) enter() error {

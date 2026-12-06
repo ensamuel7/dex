@@ -1,0 +1,12 @@
+import "notify"
+import "notification" as "Notification"
+
+// Both imports declare a Notification; the one imported under that name is it.
+fn latest(): Notification {
+    let n: Notification = Notification.make("n1")
+    return n
+}
+
+fn mail(): string {
+    return notify.send(notify.Notification { kind: "mail" })
+}

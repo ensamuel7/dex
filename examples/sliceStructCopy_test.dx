@@ -1,0 +1,87 @@
+// A slice of a struct array copies the elements, and each copy must take its
+// own references. It used to copy their bytes only, so the slice and the array
+// it came from both released the same strings, arrays and enum nodes: building
+// a list with xs[:] and push, as an immutable query builder does, left the
+// returned list pointing at freed memory once the array it grew from was gone.
+// Run under DEX_SANITIZE=address, the old compiler fails here with a
+// heap-use-after-free; without it, it reads garbage or overflows the stack.
+
+enum Node {
+    Leaf(string)
+    Both(Node, Node)
+}
+
+struct Cond {
+    column: string
+    values: string[]
+    node: Node
+}
+
+struct Narrow {
+    conds: Cond[]
+
+    fn where(column: string, value: string): Narrow {
+        let all: Cond[] = conds[:]
+        all.push(
+            Cond { column: column, values: [value, value + "!"], node: Node.Both(Node.Leaf(column), Node.Leaf(value)) }
+        )
+        return Narrow { conds: all }
+    }
+}
+
+struct Plain {
+    count: int
+    ratio: double
+}
+
+fn base(): Narrow {
+    let none: Cond[] = []
+    return Narrow { conds: none }
+}
+
+fn twoConditions(): Narrow {
+    return base().where("connector_id", "1").where("status", "Available")
+}
+
+fn render(n: Node): string {
+    switch (n) {
+        case Node.Leaf(text): {
+            return text
+        }
+        case Node.Both(left, right): {
+            return render(left) + "=" + render(right)
+        }
+    }
+
+    return ""
+}
+
+fn middle(all: Cond[]): Cond[] {
+    return all[1:3]
+}
+
+fn main(): void {
+    for (let round: int = 0; round < 200; round++) {
+        let n: Narrow = twoConditions()
+        assert(n.conds.len() == 2)
+        assert(n.conds[0].column == "connector_id")
+        assert(n.conds[0].values.len() == 2 && n.conds[0].values[1] == "1!")
+        assert(render(n.conds[0].node) == "connector_id=1")
+        assert(render(n.conds[1].node) == "status=Available")
+    }
+
+    // A part of an array, kept after the array is gone.
+    let kept: Cond[] = []
+    if (true) {
+        let all: Cond[] = base().where("a", "1").where("b", "2").where("c", "3").where("d", "4").conds
+        kept = middle(all)
+    }
+
+    assert(kept.len() == 2)
+    assert(kept[0].column == "b" && render(kept[1].node) == "c=3")
+
+    // A struct with nothing to release slices as before.
+    let plain: Plain[] = [Plain { count: 1, ratio: 0.5 }, Plain { count: 2, ratio: 1.5 }]
+    let tail: Plain[] = plain[1:]
+    assert(tail.len() == 1 && tail[0].count == 2)
+}

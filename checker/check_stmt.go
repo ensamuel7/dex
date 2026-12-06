@@ -168,6 +168,9 @@ func (c *Checker) checkStmt(stmt ast.Stmt, returnType ast.Type) error {
 		return nil
 
 	case *ast.ReturnStmt:
+		if returnType == ast.TypeNever {
+			return c.errAt(s.Pos, "'%s' is declared never but can return at line %d", c.currentFn, s.Pos.Line)
+		}
 		// Bare return (no value) — only valid in void functions
 		if s.Value == nil {
 			if returnType != ast.TypeVoid {
@@ -208,7 +211,10 @@ func (c *Checker) checkStmt(stmt ast.Stmt, returnType ast.Type) error {
 		return nil
 
 	case *ast.ExprStmt:
+		outer := c.stmtCall
+		c.stmtCall = s.Expr
 		_, err := c.checkExpr(s.Expr)
+		c.stmtCall = outer
 		return err
 
 	case *ast.IfStmt:

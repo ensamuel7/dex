@@ -582,6 +582,93 @@ func alwaysExits(stmts []ast.Stmt) bool {
 		// Both arms must exit for the whole statement to.
 		return last.Else != nil && alwaysExits(last.Then) && alwaysExits(last.Else)
 	}
+	return ast.IsNeverCall(stmts[len(stmts)-1])
+}
+
+// endsControl reports whether control can never run off the end of a
+// statement list: what a function declared never has to show of its body. A
+// return counts so that one is reported once, at the return itself.
+func endsControl(stmts []ast.Stmt) bool {
+	if len(stmts) == 0 {
+		return false
+	}
+	switch last := stmts[len(stmts)-1].(type) {
+	case *ast.ReturnStmt, *ast.ThrowStmt:
+		return true
+	case *ast.ExprStmt:
+		return ast.IsNeverCall(last)
+	case *ast.BlockStmt:
+		return endsControl(last.Stmts)
+	case *ast.IfStmt:
+		return len(last.Else) > 0 && endsControl(last.Then) && endsControl(last.Else)
+	case *ast.TryCatchStmt:
+		if !endsControl(last.Body) {
+			return false
+		}
+		for i := range last.Catches {
+			if !endsControl(last.Catches[i].Body) {
+				return false
+			}
+		}
+		return true
+	case *ast.SwitchStmt:
+		if len(last.Default) == 0 || !endsControl(last.Default) {
+			return false
+		}
+		for i := range last.Cases {
+			if !endsControl(last.Cases[i].Body) {
+				return false
+			}
+		}
+		return true
+	case *ast.WhileStmt:
+		return isTrueLit(last.Cond) && !breaksOut(last.Body)
+	case *ast.ForStmt:
+		return isTrueLit(last.Cond) && !breaksOut(last.Body)
+	}
+	return false
+}
+
+func isTrueLit(e ast.Expr) bool {
+	b, ok := e.(*ast.BoolLit)
+	return ok && b.Value
+}
+
+// breaksOut reports whether a loop body holds a break that leaves the loop:
+// one not inside a nested loop, which would be that loop's own.
+func breaksOut(stmts []ast.Stmt) bool {
+	for _, stmt := range stmts {
+		switch s := stmt.(type) {
+		case *ast.BreakStmt:
+			return true
+		case *ast.BlockStmt:
+			if breaksOut(s.Stmts) {
+				return true
+			}
+		case *ast.IfStmt:
+			if breaksOut(s.Then) || breaksOut(s.Else) {
+				return true
+			}
+		case *ast.TryCatchStmt:
+			if breaksOut(s.Body) || breaksOut(s.FinallyBody) {
+				return true
+			}
+			for i := range s.Catches {
+				if breaksOut(s.Catches[i].Body) {
+					return true
+				}
+			}
+		case *ast.SwitchStmt:
+			if breaksOut(s.Default) {
+				return true
+			}
+			for i := range s.Cases {
+				if breaksOut(s.Cases[i].Body) {
+					return true
+				}
+			}
+		}
+	}
 	return false
 }
 

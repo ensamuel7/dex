@@ -1,0 +1,153 @@
+import "str"
+import "modules/halting/halt"
+
+struct Invalid(message: string, field: int) {}
+
+fn reject(field: int, message: string): never throws Invalid {
+    throw Invalid { message: message, field: field }
+}
+
+// A never function may end in a call to another one.
+fn rejectEmail(): never throws Invalid {
+    reject(1, "These credentials do not match our records.")
+}
+
+struct Validator {
+    strict: bool
+
+    fn fail(message: string): never throws {
+        throw Exception(message)
+    }
+}
+
+fn find(id: int): string? {
+    if (id == 1) {
+        return "ada"
+    }
+
+    return null
+}
+
+// Narrowed after the guard exactly as after a return or throw.
+fn nameOf(id: int): string throws Invalid {
+    let found: string? = find(id)
+    if (found == null) {
+        reject(2, "no user " + str.fromInt(id))
+    }
+
+    return found.toUpper()
+}
+
+// A method declared never narrows the same way.
+fn lengthOf(v: Validator, s: string?): int throws {
+    if (s == null) {
+        v.fail("nothing to measure")
+    }
+
+    return s.len()
+}
+
+// A module function declared never ends the path, so no return follows it.
+fn status(code: int): int throws halt.Halt {
+    if (code < 400) {
+        return code
+    }
+
+    halt.abort(code, "status " + str.fromInt(code))
+}
+
+// Called through a forward: halt.refuse is halt.gate().refuse.
+fn guarded(open: bool): string throws halt.Halt {
+    if (!open) {
+        halt.refuse(403)
+    }
+
+    return "open"
+}
+
+// Every path ends: the if returns and the else calls a never function.
+fn sign(n: int): int throws Invalid {
+    if (n >= 0) {
+        return 1
+    } else {
+        reject(3, "negative")
+    }
+}
+
+fn main(): void {
+    assert(nameOf(1) == "ADA")
+    let caught = ""
+    let field = 0
+    try {
+        nameOf(2)
+    } catch (e: Invalid) {
+        field = e.field
+        caught = e.message
+    }
+
+    assert(field == 2)
+    assert(caught == "no user 2")
+
+    try {
+        rejectEmail()
+    } catch (e: Invalid) {
+        field = e.field
+    }
+
+    assert(field == 1)
+
+    let v = Validator { strict: true }
+    assert(lengthOf(v, "four") == 4)
+    try {
+        lengthOf(v, null)
+    } catch (e: Exception) {
+        caught = e.message
+    }
+
+    assert(caught == "nothing to measure")
+
+    assert(status(200) == 200)
+    let code = 0
+    try {
+        status(404)
+    } catch (e: halt.Halt) {
+        code = e.status
+        caught = e.message
+    }
+
+    assert(code == 404)
+    assert(caught == "status 404")
+
+    assert(guarded(true) == "open")
+    try {
+        guarded(false)
+    } catch (e: halt.Halt) {
+        code = e.status
+        caught = e.message
+    }
+
+    assert(code == 403)
+    assert(caught == "gate refused")
+
+    assert(sign(5) == 1)
+    try {
+        sign(-1)
+    } catch (e: Invalid) {
+        caught = e.message
+    }
+
+    assert(caught == "negative")
+
+    // A never call inside a loop narrows what follows it, many times over:
+    // each throw unwinds what the frames held.
+    let failures = 0
+    for (let i = 0; i < 50; i = i + 1) {
+        try {
+            nameOf(i + 2)
+        } catch (e: Invalid) {
+            failures = failures + 1
+        }
+    }
+
+    assert(failures == 50)
+}

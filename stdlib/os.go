@@ -31,7 +31,7 @@ func init() {
 			"exit": {
 				Params:     []ast.Type{ast.TypeInt},
 				ParamNames: []string{"code"},
-				ReturnType: ast.TypeVoid,
+				ReturnType: ast.TypeNever,
 				CName:      "dex_os_exit",
 				Doc:        "Exit the process with the given status code.",
 			},

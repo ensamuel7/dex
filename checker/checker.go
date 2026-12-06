@@ -32,9 +32,14 @@ type Checker struct {
 	userModules      map[string]bool
 	forwards         map[string]string // module identity -> flat name of its `forward` function
 	loopDepth        int
-	errors           []error
-	warnings         []error
-	maxErrors        int
+	// stmtCall is the expression of the statement being checked, the one
+	// position a call to a never function may stand in (checkExpr).
+	stmtCall ast.Expr
+	// currentFn names the function whose body is being checked.
+	currentFn string
+	errors    []error
+	warnings  []error
+	maxErrors int
 
 	structMethods      map[string]map[string]funcSig // structName -> methodName -> sig
 	structConstructors map[string][]ast.Type         // structName -> constructor param types
@@ -261,11 +266,21 @@ func (c *Checker) Check(program *ast.Program) []error {
 			}
 		}
 
+		c.currentFn = fn.Name
+		bodyOK := true
 		for _, stmt := range fn.Body {
 			if err := c.checkStmt(stmt, fn.ReturnType); err != nil {
 				c.addError(err)
+				bodyOK = false
 				break // stop checking this function, but continue to next
 			}
+		}
+		if bodyOK && fn.ReturnType == ast.TypeNever && !endsControl(fn.Body) {
+			line := fn.Pos.Line
+			if len(fn.Body) > 0 {
+				line = ast.StmtPos(fn.Body[len(fn.Body)-1]).Line
+			}
+			c.addError(c.errAt(fn.Pos, "'%s' is declared never but can return at line %d: every path must end in a throw, a call to a never function, or a loop that does not end", fn.Name, line))
 		}
 
 		c.popScope()

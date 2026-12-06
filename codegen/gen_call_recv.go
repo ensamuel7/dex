@@ -125,7 +125,7 @@ func (g *Generator) genExprReceiverCallInline(out *strings.Builder, e *ast.CallE
 	g.genExpr(out, e.Recv)
 	out.WriteString("; ")
 	// A void method has no value to bind, and __auto_type cannot name void.
-	if retType == ast.TypeVoid {
+	if retType == ast.TypeVoid || retType == ast.TypeNever {
 		out.WriteString(call.String())
 		out.WriteString("; ")
 		if owned {

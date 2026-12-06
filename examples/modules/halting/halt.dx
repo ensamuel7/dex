@@ -1,0 +1,19 @@
+struct Halt(message: string, status: int) {}
+
+struct Gate {
+    name: string
+
+    fn refuse(status: int): never throws Halt {
+        throw Halt(name + " refused", status)
+    }
+}
+
+fn abort(status: int, message: string = ""): never throws Halt {
+    throw Halt(message, status)
+}
+
+fn gate(): Gate {
+    return Gate { name: "gate" }
+}
+
+forward gate()

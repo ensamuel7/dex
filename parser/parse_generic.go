@@ -492,7 +492,7 @@ func (p *Parser) parseGenericSignature(decl *ast.GenericDecl) ([]ast.Param, ast.
 	if err := child.expect(token.TokenColon); err != nil {
 		return nil, 0, child.errorf("generic function '%s' needs a return type", decl.Name)
 	}
-	ret, err := child.parseType()
+	ret, err := child.parseReturnType()
 	if err != nil {
 		return nil, 0, err
 	}

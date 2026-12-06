@@ -9,14 +9,28 @@ import (
 
 func (c *Checker) checkExpr(expr ast.Expr) (ast.Type, error) {
 	call, isCall := expr.(*ast.CallExpr)
-	if !isCall || len(call.ArgNames) == 0 {
+	if !isCall {
 		return c.checkExprKind(expr)
 	}
 	t, err := c.checkExprKind(expr)
 	if err == nil && len(call.ArgNames) > 0 {
 		return 0, c.errAt(call.Pos, "%s() does not take named arguments; only a function or method declared in Dex does", callDisplayName(call))
 	}
+	if err == nil && t == ast.TypeNever {
+		// A never call produces no value, so the only place it can stand is
+		// a statement of its own, where it ends the block like a throw.
+		if expr != c.stmtCall {
+			return 0, c.errAt(call.Pos, "%s() never returns, so it has no value; call it as a statement", callDisplayName(call))
+		}
+		call.Never = true
+	}
 	return t, err
+}
+
+// neverValue refuses a never function named as a value: a function type
+// cannot say never, so the call through it would claim to return.
+func (c *Checker) neverValue(pos ast.Pos, name string) error {
+	return c.errAt(pos, "'%s' never returns and cannot be used as a function value; call it directly", name)
 }
 
 func callDisplayName(e *ast.CallExpr) string {
@@ -54,6 +68,9 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 		if !ok {
 			// Check if it's a function reference
 			if sig, found := c.funcs[e.Name]; found {
+				if sig.ReturnType == ast.TypeNever {
+					return 0, c.neverValue(e.Pos, e.Name)
+				}
 				return ast.FuncTypeOf(sig.Params, sig.ReturnType), nil
 			}
 			// `self` resolves only inside a method, where the receiver parameter
@@ -390,6 +407,9 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 		// method bound to this receiver, usable anywhere a function value is.
 		if methods, ok := c.structMethods[def.Name]; ok {
 			if sig, found := methods[e.Field]; found {
+				if sig.ReturnType == ast.TypeNever {
+					return 0, c.neverValue(e.Pos, e.Field)
+				}
 				e.IsMethodValue = true
 				e.StructType = objType
 				return ast.FuncTypeOf(sig.Params, sig.ReturnType), nil

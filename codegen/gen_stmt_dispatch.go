@@ -158,16 +158,21 @@ func (g *Generator) genFunction(out *strings.Builder, fn *ast.Function) {
 		// Pop function scope (cleanup for functions that fall through without return)
 		g.popScope(out, "    ")
 
-		// A function that always leaves by throwing never falls off its end,
-		// but C cannot see that through longjmp and warns about the missing
-		// return on every build. Saying so explicitly is the whole fix. A body
-		// ending in a plain return needs nothing: C can see that one.
-		if fn.ReturnType != ast.TypeVoid && !endsInReturn(fn.Body) && neverFallsThrough(fn.Body) {
-			out.WriteString("    __builtin_unreachable();\n")
-		}
+		g.emitUnreachableEnd(out, fn.ReturnType, fn.Body)
 	}
 
 	out.WriteString("}\n")
+}
+
+// emitUnreachableEnd marks the end of a body that always leaves by returning,
+// throwing or calling a never function. C cannot see that through longjmp
+// and warns about the missing return on every build; saying so explicitly is
+// the whole fix. A body ending in a plain return needs nothing: C can see that
+// one.
+func (g *Generator) emitUnreachableEnd(out *strings.Builder, retType ast.Type, body []ast.Stmt) {
+	if retType != ast.TypeVoid && retType != ast.TypeNever && !endsInReturn(body) && neverFallsThrough(body) {
+		out.WriteString("    __builtin_unreachable();\n")
+	}
 }
 
 func endsInReturn(body []ast.Stmt) bool {
@@ -178,8 +183,8 @@ func endsInReturn(body []ast.Stmt) bool {
 	return ok
 }
 
-// neverFallsThrough reports whether a body always leaves by returning or
-// throwing. A try counts when its own body and every handler do: an exception
+// neverFallsThrough reports whether a body always leaves by returning,
+// throwing or calling a function declared never. A try counts when its own body and every handler do: an exception
 // no handler claims is re-thrown, which does not return either.
 func neverFallsThrough(body []ast.Stmt) bool {
 	if len(body) == 0 {
@@ -188,6 +193,8 @@ func neverFallsThrough(body []ast.Stmt) bool {
 	switch last := body[len(body)-1].(type) {
 	case *ast.ReturnStmt, *ast.ThrowStmt:
 		return true
+	case *ast.ExprStmt:
+		return ast.IsNeverCall(last)
 	case *ast.IfStmt:
 		return len(last.Else) > 0 && neverFallsThrough(last.Then) && neverFallsThrough(last.Else)
 	case *ast.BlockStmt:

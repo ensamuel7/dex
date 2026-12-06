@@ -405,7 +405,9 @@ func (l *linter) reportEscape(fn *ast.Function, pos ast.Pos, what string, types 
 
 func (l *linter) reportUnnecessaryThrows(e *effects) {
 	fn := e.fn
-	if !fn.Throws || allows(fn.Annotations, RuleUnneededThrows) {
+	// A never function's throws says how it ends, which every caller's
+	// narrowing and catch rely on, so it is never redundant.
+	if !fn.Throws || fn.ReturnType == ast.TypeNever || allows(fn.Annotations, RuleUnneededThrows) {
 		return
 	}
 	if len(fn.ThrowsTypes) == 0 {

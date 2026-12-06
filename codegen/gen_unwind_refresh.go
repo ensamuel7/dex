@@ -71,7 +71,7 @@ func (g *Generator) genCallRefreshingUnwind(out *strings.Builder, e *ast.CallExp
 		}
 	}()
 	typ := g.typeOfExpr(e)
-	if typ == ast.TypeVoid {
+	if typ == ast.TypeVoid || typ == ast.TypeNever {
 		out.WriteString("({ " + clear.String())
 		g.genCallExpr(out, e)
 		out.WriteString("; " + refresh.String() + "})")

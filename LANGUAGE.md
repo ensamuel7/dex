@@ -220,6 +220,9 @@ if (u != null && u.age > 18) { ... }       // User on the right of &&, and in th
 if (s == null || s.len() == 0) { ... } else { s.toUpper() }   // string in the else
 ```
 
+A guard clause can also end in a call to a function declared
+[`never`](#functions-that-never-return), such as one that always throws.
+
 Only what is certain narrows: `x == null && x.f` is still an error, because the
 right-hand side runs exactly when `x` is null, and nothing narrows after a
 condition that could have been true either way.
@@ -2557,6 +2560,39 @@ exception does not escape where it is written:
 
 A call through a function value stops it from the other side: the target is not
 known statically, so it is assumed not to throw.
+
+### Functions That Never Return
+
+A function that always throws, exits or loops forever can say so with `never`
+as its return type:
+
+```dex
+fn reject(message: string): never throws Invalid {
+    throw Invalid(message)
+}
+
+fn find(id: int): User throws Invalid {
+    let found: User? = lookup(id)
+    if (found == null) {
+        reject("no such user")
+    }
+    return found          // narrowed to User, as after a return or throw
+}
+```
+
+- A call to a `never` function, as a statement, ends control flow the way
+  `throw` does: a variable is narrowed after it, a function returning a value
+  needs no `return` after it, and code following it is reported as
+  `unreachable`. That holds however it is called: plainly, through a module, as
+  a method, or through a `forward`.
+- The compiler checks the claim. A `never` function may not contain `return`,
+  and every path through it must end in a `throw`, a call to another `never`
+  function such as `os.exit`, or a `while (true)` with no `break`.
+- `never` is only a declared return type. A call to one has no value, so it
+  cannot be assigned, passed or returned, and a `never` function cannot be used
+  as a function value: a function type cannot say `never`.
+- Its `throws` is still the contract with callers, so a `catch` around the call
+  handles what it throws, and lint never calls that `throws` unnecessary.
 
 ### Try-Catch-Finally
 
@@ -5600,7 +5636,7 @@ would otherwise be underlined as though it were broken.
 | `unused-import` | an imported module that is never referenced |
 | `unused-function` | a private function that nothing calls |
 | `shadow` | a declaration that hides a name from an enclosing scope |
-| `unreachable` | a statement after a `return`, `throw`, `break` or `continue` |
+| `unreachable` | a statement after a `return`, `throw`, `break`, `continue` or a call to a [`never`](#functions-that-never-return) function |
 | `uncaught-throw` | an exception that escapes a function not declared `throws` |
 | `undeclared-throw` | an exception type a `throws` declaration leaves out |
 | `unnecessary-throws` | a `throws` declaration naming a type the function cannot throw |

@@ -102,6 +102,7 @@ var moduleSummaries = map[string]string{
 	"io":      "Read user input from stdin",
 	"json":    "JSON to and from structs, arrays and maps, plus the json.Value document type",
 	"math":    "Math functions and constants",
+	"net":     "Host name resolution",
 	"num":     "Numeric conversions between int, long and double",
 	"os":      "Environment variables, arguments and running commands",
 	"redis":   "Redis client: keys, hashes, lists, sets and pub/sub",
@@ -151,6 +152,8 @@ func typeName(t ast.Type) string {
 		return "string"
 	case ast.TypeVoid:
 		return "void"
+	case ast.TypeNever:
+		return "never"
 	case ast.TypeLong:
 		return "long"
 	case ast.TypeDouble:

@@ -34,6 +34,11 @@ const (
 	// TypeJsonValue is the json module's dynamic JSON document type, written
 	// `json.Value` in source. It is a heap value like string and arrays.
 	TypeJsonValue
+	// TypeNever is the return type of a function that cannot return: every
+	// path throws, exits or loops forever. It is only ever a declared return
+	// type, never the type of a value; a call to one is a statement that ends
+	// control flow (CallExpr.Never).
+	TypeNever
 )
 
 // TypeInferred is used during parsing when a let statement has no explicit type annotation.
@@ -928,6 +933,20 @@ type CallExpr struct {
 	// or rewrites a receiver keeps working; codegen builds the field access from
 	// it. StructType is the receiver's type.
 	FieldCall bool
+	// Never is set by the checker when the callee is declared to return
+	// never, so the call, as a statement, ends control flow (IsNeverCall).
+	Never bool
+}
+
+// IsNeverCall reports whether a statement is a call to a function declared to
+// return never: like a throw, nothing after it in the block runs.
+func IsNeverCall(stmt Stmt) bool {
+	es, ok := stmt.(*ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := es.Expr.(*CallExpr)
+	return ok && call.Never
 }
 
 type ArrayLitExpr struct {

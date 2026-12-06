@@ -275,7 +275,7 @@ func (l *linter) checkImports() {
 func (l *linter) checkUnreachable() {
 	check := func(stmts []ast.Stmt) {
 		for i, stmt := range stmts {
-			kw := terminator(stmt)
+			kw := l.terminator(stmt)
 			if kw == "" || i == len(stmts)-1 {
 				continue
 			}
@@ -302,7 +302,14 @@ func (l *linter) checkUnreachable() {
 	}
 }
 
-func terminator(stmt ast.Stmt) string {
+func (l *linter) terminator(stmt ast.Stmt) string {
+	if ast.IsNeverCall(stmt) {
+		call := stmt.(*ast.ExprStmt).Expr.(*ast.CallExpr)
+		if call.Module != "" && call.Recv == nil {
+			return l.displayName(call.Module) + "." + call.Name + "()"
+		}
+		return l.displayName(call.Name) + "()"
+	}
 	switch stmt.(type) {
 	case *ast.ReturnStmt:
 		return "return"

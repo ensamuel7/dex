@@ -857,7 +857,7 @@ func (p *Parser) parseFunctionDecl(method bool) (*ast.Function, error) {
 		return nil, err
 	}
 
-	retType, err := p.parseType()
+	retType, err := p.parseReturnType()
 	if err != nil {
 		return nil, err
 	}
@@ -956,6 +956,17 @@ func (p *Parser) parseParams() ([]ast.Param, error) {
 	}
 
 	return params, nil
+}
+
+// parseReturnType is parseType plus `never`, which is a word rather than a
+// keyword and means something only here: a function or method that cannot
+// return. A value, a parameter or a function type can never hold one.
+func (p *Parser) parseReturnType() (ast.Type, error) {
+	if tok := p.current(); tok.Kind == token.TokenIdent && tok.Value == "never" {
+		p.advance()
+		return ast.TypeNever, nil
+	}
+	return p.parseType()
 }
 
 func (p *Parser) parseType() (ast.Type, error) {
@@ -1274,6 +1285,8 @@ func (p *Parser) parseType() (ast.Type, error) {
 			} else {
 				return 0, p.errorf("unknown type '%s.%s'", name, qualifiedName)
 			}
+		} else if name == "never" {
+			return 0, p.errorf("'never' is only a function's or method's return type: nothing can hold a value of it")
 		} else {
 			return 0, p.errorf("unknown type '%s'", name)
 		}

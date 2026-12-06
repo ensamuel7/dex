@@ -316,7 +316,7 @@ func alwaysExitsCodegen(stmts []ast.Stmt) bool {
 	case *ast.IfStmt:
 		return last.Else != nil && alwaysExitsCodegen(last.Then) && alwaysExitsCodegen(last.Else)
 	}
-	return false
+	return ast.IsNeverCall(stmts[len(stmts)-1])
 }
 
 // --- Statement-scoped owned temporaries ---

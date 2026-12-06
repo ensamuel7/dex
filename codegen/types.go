@@ -39,7 +39,7 @@ func (g *Generator) cType(t ast.Type) string {
 		return "DexJsonValue*"
 	case ast.TypeMutex:
 		return "pthread_mutex_t"
-	case ast.TypeVoid:
+	case ast.TypeVoid, ast.TypeNever:
 		return "void"
 	default:
 		if ast.IsOptionalType(t) {

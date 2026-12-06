@@ -12,6 +12,8 @@ func DisplayType(t Type) string {
 		return "string"
 	case TypeVoid:
 		return "void"
+	case TypeNever:
+		return "never"
 	case TypeLong:
 		return "long"
 	case TypeDouble:

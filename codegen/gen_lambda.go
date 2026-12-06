@@ -124,6 +124,7 @@ func (g *Generator) genLambdaExpr(out *strings.Builder, e *ast.LambdaExpr) {
 		}
 		// Falling off the end is a way out too.
 		g.popScope(&bodyBuf, "    ")
+		g.emitUnreachableEnd(&bodyBuf, e.ReturnType, e.Body)
 		g.fnHasDefer = savedDefer
 		restoreHoist()
 		g.scopeStack = savedScopes
@@ -233,6 +234,7 @@ func (g *Generator) genLambdaExpr(out *strings.Builder, e *ast.LambdaExpr) {
 		}
 		// Falling off the end is a way out too.
 		g.popScope(&bodyBuf, "    ")
+		g.emitUnreachableEnd(&bodyBuf, e.ReturnType, e.Body)
 		g.fnHasDefer = savedDefer
 		restoreHoist()
 		g.scopeStack = savedScopes

@@ -36,6 +36,18 @@ static DexArrayString* dex_os_args(void) {
 }
 #endif
 
+/* Numbered on first use rather than read from pthread_self, which is an
+ * opaque handle that may be reused once a thread exits. */
+static int dex_os_thread_counter = 0;
+static __thread int dex_os_thread_number = 0;
+
+static int dex_os_thread_id(void) {
+    if (dex_os_thread_number == 0) {
+        dex_os_thread_number = __atomic_add_fetch(&dex_os_thread_counter, 1, __ATOMIC_RELAXED);
+    }
+    return dex_os_thread_number;
+}
+
 static char* dex_os_env(const char* name) {
     const char* val = getenv(name);
     if (val == NULL) {

@@ -4,6 +4,22 @@
 
 #include <ctype.h>
 
+// Searches by length rather than with strstr, which stops at the first NUL: a
+// string holding an uploaded image or any other binary must be searched whole.
+static const char* dex_str_find(const char* hay, size_t hay_len, const char* needle, size_t needle_len) {
+    if (needle_len == 0) return hay;
+    if (needle_len > hay_len) return NULL;
+    const char* last = hay + (hay_len - needle_len);
+    const char* p = hay;
+    while (p <= last) {
+        p = (const char*)memchr(p, (unsigned char)needle[0], (size_t)(last - p) + 1);
+        if (!p) return NULL;
+        if (memcmp(p, needle, needle_len) == 0) return p;
+        p++;
+    }
+    return NULL;
+}
+
 static int dex_str_len(DexString* s) {
     return (int)s->len;
 }
@@ -11,7 +27,7 @@ static int dex_str_len(DexString* s) {
 static _Bool dex_str_contains(DexString* s, DexString* sub) {
     if (sub->len == 0) return 1;
     if (sub->len > s->len) return 0;
-    return strstr(s->data, sub->data) != NULL;
+    return dex_str_find(s->data, s->len, sub->data, sub->len) != NULL;
 }
 
 static _Bool dex_str_startsWith(DexString* s, DexString* prefix) {
@@ -27,7 +43,7 @@ static _Bool dex_str_endsWith(DexString* s, DexString* suffix) {
 static int dex_str_indexOf(DexString* s, DexString* sub) {
     if (sub->len == 0) return 0;
     if (sub->len > s->len) return -1;
-    char* found = strstr(s->data, sub->data);
+    const char* found = dex_str_find(s->data, s->len, sub->data, sub->len);
     if (!found) return -1;
     return (int)(found - s->data);
 }
@@ -70,8 +86,8 @@ static DexArrayString* dex_str_split(DexString* s, DexString* delim) {
     const char* p = s->data;
     const char* end = s->data + s->len;
     while (p <= end) {
-        const char* found = strstr(p, delim->data);
-        if (!found || found > end) {
+        const char* found = dex_str_find(p, (size_t)(end - p), delim->data, delim->len);
+        if (!found) {
             DexString* part = dex_string_new(p, (size_t)(end - p));
             dex_array_string_push(result, part);
             dex_release(part);
@@ -97,7 +113,8 @@ static DexString* dex_str_replace(DexString* s, DexString* old, DexString* new_s
     // Count occurrences for precise allocation
     int count = 0;
     const char* p = s->data;
-    while ((p = strstr(p, old->data)) != NULL) {
+    const char* s_end = s->data + s->len;
+    while ((p = dex_str_find(p, (size_t)(s_end - p), old->data, old->len)) != NULL) {
         count++;
         p += old->len;
     }
@@ -108,7 +125,7 @@ static DexString* dex_str_replace(DexString* s, DexString* old, DexString* new_s
     char* dst = result->data;
     p = s->data;
     while (1) {
-        const char* found = strstr(p, old->data);
+        const char* found = dex_str_find(p, (size_t)(s_end - p), old->data, old->len);
         if (!found) {
             size_t remaining = (size_t)(s->data + s->len - p);
             memcpy(dst, p, remaining);

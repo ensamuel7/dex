@@ -35,6 +35,13 @@ func init() {
 				CName:      "dex_os_exit",
 				Doc:        "Exit the process with the given status code.",
 			},
+			"threadId": {
+				Params:     []ast.Type{},
+				ParamNames: []string{},
+				ReturnType: ast.TypeInt,
+				CName:      "dex_os_thread_id",
+				Doc:        "A number for the thread running this call, the same on every call from that thread and never shared with another while the program runs: 1 for the first thread to ask, 2 for the next. What a library keys per-thread state by, such as the database connection a request's transaction holds.",
+			},
 			// os.exec is special-cased in checker/codegen (like http.get)
 			"exec": {
 				Params:     nil, // special-cased in checker/codegen

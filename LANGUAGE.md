@@ -1324,6 +1324,8 @@ String variables have built-in methods for common text operations.
 | `.containsLowercase()`     | Check if the string contains a lowercase letter      | `bool` |
 | `.containsDigit()`         | Check if the string contains a digit                 | `bool` |
 
+`contains`, `indexOf`, `split` and `replace` search by length, so a string holding binary data, NUL bytes included, is searched whole.
+
 ```dex
 let s: string = "Hello, World"
 let n: int = s.len()              // 12
@@ -2777,6 +2779,48 @@ it describes, a function above the type it returns.
 A top-level function or variable may share a name with a C library function —
 `read`, `write`, `open`, `time`. It is renamed in the generated C, so the name
 is yours to use.
+
+### Forwarding a module's calls
+
+A module that wraps one value — a client, a connection, a query builder — can
+let its importers call that value's methods on the module itself. `forward f()`
+names one of the module's own functions; a call `m.name(args)` that names
+nothing the module declares is then `m.f().name(args)`:
+
+```dex
+// models/user.dx
+import "savy/database/db" as "DB"
+import "savy/database/query" as "builder"
+
+struct User { id: long  name: string  email: string }
+
+fn query(): builder.Query<User> {
+    return DB.model(User {})
+}
+
+forward query()
+
+fn byEmail(e: string): User? throws Exception {
+    return query().where("email", "=", e).first()
+}
+
+// elsewhere
+import "@/app/models/user" as "User"
+
+let u: User? = User.findOrFail(id)                // User.query().findOrFail(id)
+let admins = User.where("isAdmin", "=", "1").orderBy("name").get()
+let byMail = User.byEmail(e)                       // the module's own function
+```
+
+- `f` takes no parameters and returns a struct, a generic one included. A module
+  has at most one `forward`.
+- Anything the module declares by that name — a function, a variable or a
+  type — wins, so a module's own `byEmail` is never forwarded.
+- Only calls are forwarded: `let g = User.where` is an error. A method `f()`'s
+  result lacks is reported naming both, as in `module 'User' has no function
+  'wher', and query() returns Query<User>, which has no method 'wher'`.
+- `forward` is a keyword only at the top level of a file; it remains an
+  ordinary name everywhere else.
 
 ### Modules and dex.mod
 
@@ -4583,6 +4627,7 @@ command has `timedOut` set and an exit code of `124`, the code `timeout(1)` uses
 | `args`   | `args(): string[]`              | Command-line arguments, excluding the program name |
 | `env`    | `env(name: string): string`     | Read an environment variable (empty string if unset) |
 | `exit`   | `exit(code: int): void`         | Exit the process with the given status code        |
+| `threadId` | `threadId(): int`             | A number for the calling thread, the same on every call from it and never another thread's: what per-thread state is keyed by |
 | `exec`   | `exec(command: string): ExecResult` | Run a shell command and return the result      |
 | `execWith` | `execWith(command: string, options: ExecOptions): ExecResult` | The same, under ExecOptions |
 | `run`    | `run(args: string[]): ExecResult` | Run a program with these arguments, with no shell |

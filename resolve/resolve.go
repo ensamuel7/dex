@@ -95,7 +95,7 @@ func PreRegisterUserStructs(imports []ImportRef, sourceDir string) []ModuleType 
 	visited := map[string]bool{}
 	mod, _ := FindMod(sourceDir)
 	ids := moduleIdentities(mod, imports, sourceDir)
-	for _, ref := range imports {
+	for _, ref := range expandedImports(mod, sourceDir, imports) {
 		if stdlib.Lookup(ref.Path) != nil {
 			continue
 		}
@@ -121,7 +121,7 @@ func moduleIdentities(mod *Mod, imports []ImportRef, sourceDir string) map[strin
 	taken := map[string]bool{}
 	var visit func(refs []ImportRef, dir string)
 	visit = func(refs []ImportRef, dir string) {
-		for _, ref := range refs {
+		for _, ref := range expandedImports(mod, dir, refs) {
 			if stdlib.Lookup(ref.Path) != nil {
 				continue
 			}
@@ -160,7 +160,7 @@ func moduleIdentities(mod *Mod, imports []ImportRef, sourceDir string) map[strin
 func fileAliases(mod *Mod, refs []ImportRef, dir, file string, ids map[string]string) (map[string]string, error) {
 	aliases := map[string]string{}
 	byName := map[string]string{}
-	for _, ref := range refs {
+	for _, ref := range expandedImports(mod, dir, refs) {
 		if stdlib.Lookup(ref.Path) != nil {
 			continue
 		}
@@ -244,7 +244,7 @@ func preRegisterStructsFromFile(mod *Mod, filePath string, ids map[string]string
 	}
 
 	modDir := filepath.Dir(absPath)
-	for _, ref := range ExtractImports(tokens) {
+	for _, ref := range expandedImports(mod, modDir, ExtractImports(tokens)) {
 		if stdlib.Lookup(ref.Path) != nil {
 			continue
 		}
@@ -344,8 +344,11 @@ func ResolveUserModules(program *ast.Program, sourceDir string) error {
 	}
 
 	mainGlobals := len(program.GlobalLets)
-	r := &resolver{program: program, mod: mod, ids: ids, visited: visited, processing: processing, owners: owners, mainExternals: mainExternals}
+	r := &resolver{program: program, mod: mod, ids: ids, visited: visited, processing: processing, owners: owners, mainExternals: mainExternals, exports: map[string][]export{}}
 	if err := r.resolveImports(sourceDir); err != nil {
+		return err
+	}
+	if err := r.folderValues(program, "", refs, sourceDir, mainFile); err != nil {
 		return err
 	}
 	ordered := make([]ast.LetStmt, 0, len(program.GlobalLets))
@@ -421,6 +424,9 @@ type resolver struct {
 	processing    map[string]bool
 	owners        map[string]string
 	mainExternals map[string]bool
+	// exports are the top-level functions of each module read so far, by its
+	// file, for the folder imports that list them.
+	exports map[string][]export
 }
 
 func renameModuleRefs(fn *ast.Function, names map[string]string) {
@@ -601,6 +607,10 @@ func (r *resolver) resolveImports(sourceDir string) error {
 
 	program.Imports = stdlibImports
 
+	userImports, err := expandFolderImports(r.mod, sourceDir, userImports)
+	if err != nil {
+		return err
+	}
 	for _, imp := range userImports {
 		filePath, err := importFile(r.mod, sourceDir, imp.Path)
 		if err != nil {
@@ -690,13 +700,17 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 
 	declareStructs(tokens, moduleName)
 
-	subImports := ExtractImports(tokens)
+	written := ExtractImports(tokens)
+	modDir := filepath.Dir(absPath)
+	subImports, err := expandFolders(r.mod, modDir, filePath, written)
+	if err != nil {
+		return err
+	}
 	importPaths := make([]string, 0, len(subImports))
 	for _, ref := range subImports {
 		importPaths = append(importPaths, ref.Path)
 	}
 
-	modDir := filepath.Dir(absPath)
 	aliases, err := fileAliases(r.mod, subImports, modDir, filePath, r.ids)
 	if err != nil {
 		return err
@@ -765,6 +779,7 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 	// than merged into nothing, which reported the call as an undefined
 	// function and named no reason.
 	modProgram.Module = moduleName
+	r.exports[absPath] = moduleExports(modProgram)
 	FlattenStructMethods(modProgram)
 
 	names := map[string]string{}
@@ -783,6 +798,9 @@ func (r *resolver) resolveModuleFile(filePath, absPath, moduleName string) error
 		renameModuleRefsInExpr(modProgram.GlobalLets[i].Value, names)
 	}
 	if err := r.refuseForeignExternals(modProgram, names, localImports); err != nil {
+		return err
+	}
+	if err := r.folderValues(modProgram, moduleName, written, modDir, filePath); err != nil {
 		return err
 	}
 

@@ -1,0 +1,55 @@
+import "fmt"
+import "modules/steps/*" as "steps"
+import "modules/steps/2026_01_01_090000_create_users" as "createUsers"
+import "modules/stepRunner"
+
+fn downs(): string[] {
+    let failed: string[] = []
+    for (let i = steps.len() - 1; i >= 0; i--) {
+        try {
+            steps[i].down()
+        } catch (e: Exception) {
+            failed.push(e.message)
+        }
+    }
+
+    return failed
+}
+
+fn main(): void {
+    // One element per file, in name order, so dated names run oldest first.
+    assert(steps.len() == 3)
+    assert(steps[0].name == "0001_01_01_000000_create_cache")
+    assert(steps[1].name == "2026_01_01_090000_create_users")
+    assert(steps[2].name == "2026_01_02_120000_seed_users")
+
+    let seen: string[] = []
+    foreach (steps as s) {
+        seen.push(s.up())
+    }
+
+    assert(seen[0] == "cache up")
+    assert(seen[1] == "users up (first)")
+    assert(seen[2] == "seed up")
+
+    // down() throws in two of the three files.
+    let failed = downs()
+    assert(failed.len() == 2)
+    assert(failed[0] == "users down")
+    assert(failed[1] == "cache down")
+
+    // A file is still its own module, by its normal import too.
+    assert(createUsers.up() == "users up (first)")
+
+    // A folder import in a module, of a file it also imports normally.
+    let names = stepRunner.names()
+    assert(names[2] == "2026_01_02_120000_seed_users")
+    assert(stepRunner.ups() == "cache up;users up (first);seed up;")
+    assert(stepRunner.seedCount() == 3)
+
+    // An element is a value: copied out, held in a variable, called later.
+    let first = steps[0]
+    let up = first.up
+    assert(up() == "cache up")
+    fmt.println("folder import ok")
+}

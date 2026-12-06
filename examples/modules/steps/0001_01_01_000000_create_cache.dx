@@ -1,0 +1,7 @@
+fn up(): string {
+    return "cache up"
+}
+
+fn down(): void throws Exception {
+    throw Exception("cache down")
+}

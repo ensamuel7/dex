@@ -1,0 +1,13 @@
+fn up(): string {
+    return "seed up"
+}
+
+// Declares no throws, and is still the same fn(): void as the others.
+fn down(): void {
+    return
+}
+
+// Only this file declares it, so a folder import has no field for it.
+fn count(): int {
+    return 3
+}

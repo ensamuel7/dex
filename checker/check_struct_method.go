@@ -56,6 +56,9 @@ func (c *Checker) checkFieldCall(e *ast.CallExpr, def *ast.StructDef, display st
 		}
 	}
 	if !found {
+		if why, ok := def.Absent[e.Name]; ok {
+			return 0, true, c.errAt(e.Pos, "%s.%s: %s", display, e.Name, why)
+		}
 		return 0, false, nil
 	}
 

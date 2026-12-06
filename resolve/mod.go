@@ -248,7 +248,7 @@ func CheckModuleImports(imports []ImportRef, sourceDir, filename string) error {
 	if err != nil {
 		return err
 	}
-	for _, ref := range imports {
+	for _, ref := range expandedImports(mod, sourceDir, imports) {
 		if _, named := mod.named(ref.Path); !named && !IsModulePath(ref.Path) {
 			continue
 		}

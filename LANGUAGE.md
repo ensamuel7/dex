@@ -2822,6 +2822,41 @@ let byMail = User.byEmail(e)                       // the module's own function
 - `forward` is a keyword only at the top level of a file; it remains an
   ordinary name everywhere else.
 
+### Importing every file in a folder
+
+A path ending in `/*` imports every `.dx` file directly in that folder, the way
+a framework finds its migrations without a list kept by hand:
+
+```dex
+import "savy/database/migration"
+import "@/database/migrations/*" as "migrations"
+
+fn register(): void {
+    foreach (migrations as m) {
+        migration.add(m.name, m.up, m.down)
+    }
+}
+```
+
+The name after `as` is required, and it names a **value**: an array with one
+element per file, in file-name order (byte-wise, so dated names run oldest
+first). Each element has
+
+- `name: string`, the file's base name without `.dx`;
+- a function value for each function every file declares with the same
+  signature, here `up` and `down`, both `fn(): void`. A function may be
+  declared `throws` in some files and not in others; it is the same type.
+
+Each file is still a module of its own, imported as a normal import of it
+would be, and another file may import one of them directly: it is the same
+module, not a copy.
+
+- Only functions every file declares alike, public and not generic, become
+  fields. Using one some files lack names them, as in
+  `m.seed: 2026_11_09_091512_create_users_table has no fn seed()`.
+- The folder is not searched recursively, and an empty or missing folder is an
+  error at the import: `no .dx files in database/migrations`.
+
 ### Modules and dex.mod
 
 A project that shares code with other projects has a `dex.mod` at its root. It

@@ -128,6 +128,9 @@ type StructDef struct {
 	// is what inference matches a `Box<T>` parameter against.
 	InstanceOf   string
 	InstanceArgs []Type
+	// Absent says, for a function some files of a folder import declare and
+	// others lack, why the folder's element type has no field of that name.
+	Absent map[string]string
 }
 
 // QualifiedStructName is the flat name a module's type is registered under.

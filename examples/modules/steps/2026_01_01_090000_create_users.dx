@@ -1,0 +1,11 @@
+fn up(): string {
+    return "users up " + label()
+}
+
+fn down(): void throws Exception {
+    throw Exception("users down")
+}
+
+private fn label(): string {
+    return "(first)"
+}

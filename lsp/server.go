@@ -490,6 +490,13 @@ func moduleFiles(filePath string, text string) map[string]string {
 			if stdlib.Lookup(ref.Path) != nil {
 				continue
 			}
+			// A folder import's name is a value, not a module; its files are
+			// still walked for the modules they name.
+			if resolve.IsFolderImport(ref.Path) {
+				files, _ := resolve.FolderFiles(programDir, dir, ref.Path)
+				targets = append(targets, files...)
+				continue
+			}
 			target, err := resolve.ImportFile(programDir, dir, ref.Path)
 			if err != nil {
 				continue
@@ -521,6 +528,14 @@ func importPathFileAt(tokens []token.Token, idx int, filePath string) (string, b
 		return "", true
 	}
 	dir := filepath.Dir(filePath)
+	// A folder import opens the first of its files.
+	if resolve.IsFolderImport(path) {
+		files, err := resolve.FolderFiles(dir, dir, path)
+		if err != nil || len(files) == 0 {
+			return "", true
+		}
+		return files[0], true
+	}
 	target, err := resolve.ImportFile(dir, dir, path)
 	if err != nil {
 		return "", true
@@ -1070,6 +1085,11 @@ func extractUserImportPaths(tokens []token.Token, sourceDir string) []string {
 			importPath := tokens[i+1].Value
 			// Skip stdlib imports
 			if stdlib.Lookup(importPath) != nil {
+				continue
+			}
+			if resolve.IsFolderImport(importPath) {
+				files, _ := resolve.FolderFiles(sourceDir, sourceDir, importPath)
+				paths = append(paths, files...)
 				continue
 			}
 			// Resolve to absolute .dx file path

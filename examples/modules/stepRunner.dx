@@ -1,0 +1,24 @@
+import "steps/2026_01_02_120000_seed_users" as "seed"
+import "steps/*" as "all"
+
+fn names(): string[] {
+    let out: string[] = []
+    foreach (all as s) {
+        out.push(s.name)
+    }
+
+    return out
+}
+
+fn ups(): string {
+    let text = ""
+    foreach (all as s) {
+        text = text + s.up() + ";"
+    }
+
+    return text
+}
+
+fn seedCount(): int {
+    return seed.count()
+}

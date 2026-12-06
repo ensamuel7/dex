@@ -620,6 +620,26 @@ the main program's after every module's: they were first, and `let TOP: int =
 counter.LIMIT + 1` read a constant not yet defined. Modules merge dependencies
 first, so that order puts every global after what it can name.
 
+## A folder import is expanded in resolve
+
+`import "dir/*" as "name"` (`resolve/folder.go`) never reaches the parser as
+anything special. `expandFolders` replaces it with an ordinary import of each
+`.dx` file in the folder, named `name__<base>`, at every site that walks a
+file's imports — `moduleIdentities`, `fileAliases`, pre-registration,
+`CheckModuleImports`, `resolveImports`, `resolveModuleFile` — so identities,
+dedupe with a direct import of the same file, and `ProjectFiles` need nothing
+new. The folder is located by resolving a file inside it through `importFile`,
+so `@/`, dex.mod names, replace and the module cache all work unchanged.
+
+Once a file's imports are merged, `folderValues` adds to that file's program a
+struct (`<name>__Module`, `Display` the import path) and a module-level
+`const name: T[]` of struct literals whose function fields are `Ident`s naming
+each file's flat function: the checker and codegen see a const and function
+values, nothing more. A function only some files declare alike goes in
+`StructDef.Absent` with the reason, which the checker reports at a field read
+or field call. A folder file that imports back the file doing the folder
+import is not merged yet, so its functions cannot be listed; that is an error.
+
 ## A module's types belong to it
 
 A type declared in a user module registers under that module — `alpha_Response`

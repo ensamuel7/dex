@@ -395,6 +395,13 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 				return ast.FuncTypeOf(sig.Params, sig.ReturnType), nil
 			}
 		}
+		if why, ok := def.Absent[e.Field]; ok {
+			display := ast.DisplayStructName(def.Name)
+			if id, isIdent := e.Object.(*ast.Ident); isIdent {
+				display = id.Name
+			}
+			return 0, c.errAt(e.Pos, "%s.%s: %s", display, e.Field, why)
+		}
 		return 0, c.errAt(e.Pos, "struct '%s' has no field or method '%s'", ast.DisplayStructName(def.Name), e.Field)
 
 	case *ast.SpawnExpr:

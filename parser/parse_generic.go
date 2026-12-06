@@ -96,6 +96,7 @@ func (p *Parser) captureGenericDecl() (*ast.GenericDecl, error) {
 	}
 
 	// Skip to the body and consume it, so the declaration is captured whole.
+	p.skipParamList()
 	for p.pos < len(p.tokens) && !p.check(token.TokenLBrace) {
 		p.advance()
 	}
@@ -497,4 +498,172 @@ func (p *Parser) parseGenericSignature(decl *ast.GenericDecl) ([]ast.Param, ast.
 		return nil, 0, err
 	}
 	return params, ret, nil
+}
+
+// isGenericMethodAhead reports whether a struct body's next member is a method
+// with a type parameter list of its own, `fn where<V>(...)`.
+func (p *Parser) isGenericMethodAhead() bool {
+	if !p.check(token.TokenFn) && !p.check(token.TokenFunction) {
+		return false
+	}
+	return p.isMemberNameAt(p.pos+1) && p.pos+2 < len(p.tokens) && p.tokens[p.pos+2].Kind == token.TokenLt
+}
+
+// captureGenericMethod records a generic method as a template, with the
+// substitution of the struct instance it is read in, and parses its signature
+// with its own type parameters left standing for inference.
+func (p *Parser) captureGenericMethod(isPrivate bool) (*ast.GenericDecl, error) {
+	start := p.pos
+	declPos := p.nodePos()
+	p.advance() // 'fn'
+	name := p.current().Value
+	p.advance()
+	params, err := p.parseTypeParamList()
+	if err != nil {
+		return nil, err
+	}
+	for _, tp := range params {
+		if _, clash := p.subst.types[tp]; clash {
+			return nil, p.errorf("method '%s' declares type parameter %s, which its struct already has", name, tp)
+		}
+	}
+	p.skipParamList()
+	for p.pos < len(p.tokens) && !p.check(token.TokenLBrace) {
+		p.advance()
+	}
+	depth := 0
+	for p.pos < len(p.tokens) {
+		switch p.current().Kind {
+		case token.TokenLBrace:
+			depth++
+		case token.TokenRBrace:
+			depth--
+		}
+		p.advance()
+		if depth == 0 {
+			break
+		}
+	}
+	if depth != 0 {
+		return nil, p.errorf("unterminated body for generic method '%s'", name)
+	}
+
+	decl := &ast.GenericDecl{
+		Pos:        declPos,
+		Name:       name,
+		TypeParams: params,
+		Tokens:     toTokenLikes(p.tokens[start:p.pos]),
+		Module:     p.module,
+		IsPrivate:  isPrivate,
+		OwnerTypes: make(map[string]ast.Type, len(p.subst.types)),
+		OwnerNames: make(map[string]string, len(p.subst.names)),
+	}
+	for k, v := range p.subst.types {
+		decl.OwnerTypes[k] = v
+	}
+	for k, v := range p.subst.names {
+		decl.OwnerNames[k] = v
+	}
+
+	sub := methodSubst(decl, nil, "")
+	for _, tp := range params {
+		sub.types[tp] = ast.RegisterTypeParam(tp)
+	}
+	child := p.childParser(decl, sub)
+	child.moduleAliases = p.moduleAliases
+	child.advance() // 'fn'
+	child.advance() // name
+	if _, err := child.parseTypeParamList(); err != nil {
+		return nil, err
+	}
+	if err := child.expect(token.TokenLParen); err != nil {
+		return nil, child.errorf("expected '(' after generic method '%s'", name)
+	}
+	if decl.Params, err = child.parseParams(); err != nil {
+		return nil, err
+	}
+	if err := child.expect(token.TokenRParen); err != nil {
+		return nil, child.errorf("expected ')' after the parameters of '%s'", name)
+	}
+	if err := child.expect(token.TokenColon); err != nil {
+		return nil, child.errorf("generic method '%s' needs a return type", name)
+	}
+	if decl.ReturnType, err = child.parseReturnType(); err != nil {
+		return nil, err
+	}
+	return decl, nil
+}
+
+// methodSubst binds a generic method's owner substitution and, when args are
+// given, its own type parameters, renaming the method to flat.
+func methodSubst(decl *ast.GenericDecl, args []ast.Type, flat string) genericSubst {
+	sub := genericSubst{types: map[string]ast.Type{}, names: map[string]string{}}
+	for k, v := range decl.OwnerTypes {
+		sub.types[k] = v
+	}
+	for k, v := range decl.OwnerNames {
+		sub.names[k] = v
+	}
+	for i, a := range args {
+		sub.types[decl.TypeParams[i]] = a
+	}
+	if flat != "" {
+		sub.names[decl.Name] = flat
+	}
+	return sub
+}
+
+// InstantiateMethod re-parses a generic method with its type parameters bound,
+// as a method named flat. moduleAliases and stdTypes are the declaring
+// module's, as InstantiateDecl takes them; nil for the main program's.
+func (p *Parser) InstantiateMethod(decl *ast.GenericDecl, args []ast.Type, flat string, moduleAliases map[string]string, stdTypes []string) (*ast.Function, []ast.StructDef, error) {
+	if len(args) != len(decl.TypeParams) {
+		return nil, nil, fmt.Errorf("%s takes %d type argument(s), got %d", decl.Name, len(decl.TypeParams), len(args))
+	}
+
+	before := len(*p.instantiatedStructs)
+	child := p.childParser(decl, methodSubst(decl, args, flat))
+	if moduleAliases != nil {
+		child.moduleAliases = moduleAliases
+	} else {
+		child.moduleAliases = p.moduleAliases
+	}
+	for _, name := range stdTypes {
+		child.structNames[name] = true
+	}
+	fn, err := child.parseFunctionDecl(true)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(child.errors) > 0 {
+		return nil, nil, child.errors[0]
+	}
+	fn.IsPrivate = decl.IsPrivate
+
+	var newStructs []ast.StructDef
+	if len(*p.instantiatedStructs) > before {
+		newStructs = append(newStructs, (*p.instantiatedStructs)[before:]...)
+	}
+	return fn, newStructs, nil
+}
+
+// skipParamList moves past a parenthesised parameter list at the cursor, so a
+// default written with braces, `b: json.Value = {}`, is not taken for the body.
+func (p *Parser) skipParamList() {
+	if !p.check(token.TokenLParen) {
+		return
+	}
+	depth := 0
+	for p.pos < len(p.tokens) {
+		switch p.current().Kind {
+		case token.TokenLParen:
+			depth++
+		case token.TokenRParen:
+			depth--
+		}
+		p.advance()
+		if depth == 0 {
+			return
+		}
+	}
 }

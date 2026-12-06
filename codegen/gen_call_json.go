@@ -11,8 +11,24 @@ import (
 // plain stdlib signature cannot express. Reports whether it handled the call.
 func (g *Generator) genJsonCall(out *strings.Builder, e *ast.CallExpr) bool {
 	// json.encode(value) — special codegen (returns const char*, needs wrapping)
+	if e.Module == "json" && e.Name == "of" {
+		g.genJsonValue(out, e.Args[0])
+		return true
+	}
+
 	if e.Module == "json" && e.Name == "encode" {
 		argType := g.typeOfExpr(e.Args[0])
+		if argType == ast.TypeNull || ast.IsValueType(argType) || argType == ast.TypeString ||
+			ast.IsOptionalType(argType) && !ast.IsArrayType(ast.OptionalInnerType(argType)) && !ast.IsStructType(ast.OptionalInnerType(argType)) {
+			// A scalar has no encoder of its own: it is written as the
+			// json.Value it converts to.
+			tmp := g.nextTemp()
+			res := g.nextTemp()
+			out.WriteString(fmt.Sprintf("({ DexJsonValue* %s = ", tmp))
+			g.genJsonValue(out, e.Args[0])
+			out.WriteString(fmt.Sprintf("; DexString* %s = dex_jv_encode(%s); dex_release(%s); %s; })", res, tmp, tmp, res))
+			return true
+		}
 		if ast.IsOptionalType(argType) {
 			g.genJsonEncodeOptional(out, e.Args[0], argType)
 			return true

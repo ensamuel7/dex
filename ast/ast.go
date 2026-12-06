@@ -119,9 +119,12 @@ type StructDef struct {
 	// Module is the module that declared it, empty for the main program and for
 	// the struct types a stdlib module provides. Diagnostics read it so a
 	// reader is shown `alpha.Response` rather than the flat spelling.
-	Module            string
-	Fields            []StructField
-	Methods           []Function    // methods declared inside the struct body
+	Module  string
+	Fields  []StructField
+	Methods []Function // methods declared inside the struct body
+	// GenericMethods are methods with type parameters of their own, held as
+	// templates: each set of type arguments a call infers becomes one method.
+	GenericMethods    []GenericDecl
 	ConstructorParams []StructField // auto-constructor params: struct Foo(x: int) { ... }
 	Doc               string        // documentation string for hover
 	Pos               Pos
@@ -541,6 +544,11 @@ type GenericDecl struct {
 	// The body is not parsed here — only this signature is.
 	Params     []Param
 	ReturnType Type
+	// OwnerTypes and OwnerNames are the substitution in force where a generic
+	// method was declared: the type arguments of the struct instance it belongs
+	// to, which its re-parse binds again beside its own.
+	OwnerTypes map[string]Type
+	OwnerNames map[string]string
 }
 
 // TokenLike is the token shape a GenericDecl carries. The ast package cannot

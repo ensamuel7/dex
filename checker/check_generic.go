@@ -25,12 +25,18 @@ type Instantiator interface {
 	// flattened: a struct first built by this instantiation has no other way
 	// to have them made.
 	InstantiateFunc(name string, args []ast.Type) (*ast.Function, []ast.StructDef, []ast.Function, error)
+	// InstantiateMethod builds a struct's generic method for the type
+	// arguments given: the method as declared, then the functions to check
+	// (the method flattened, and the methods of structs it instantiated).
+	InstantiateMethod(owner *ast.StructDef, decl *ast.GenericDecl, args []ast.Type) (*ast.Function, []ast.Function, []ast.StructDef, error)
 }
 
 // SetGenerics gives the checker the generic function templates and the
 // instantiator that can realise them. Called by the driver between parse and
 // check; a program with no generics never calls it and pays nothing.
 func (c *Checker) SetGenerics(decls []ast.GenericDecl, inst Instantiator) {
+	c.instantiator = inst
+	c.instantiated = make(map[string]bool)
 	if len(decls) == 0 {
 		return
 	}
@@ -38,8 +44,105 @@ func (c *Checker) SetGenerics(decls []ast.GenericDecl, inst Instantiator) {
 	for i := range decls {
 		c.genericFuncs[decls[i].Name] = &decls[i]
 	}
-	c.instantiator = inst
-	c.instantiated = make(map[string]bool)
+}
+
+func genericMethodOf(def *ast.StructDef, name string) *ast.GenericDecl {
+	for i := range def.GenericMethods {
+		if def.GenericMethods[i].Name == name && len(def.GenericMethods[i].TypeParams) > 0 {
+			return &def.GenericMethods[i]
+		}
+	}
+	return nil
+}
+
+// checkGenericMethodCall resolves recv.m(args) against a generic method: the
+// type arguments are inferred from the call as a generic function's are, the
+// instantiation is built once per struct and type arguments, and the call is
+// renamed to it.
+func (c *Checker) checkGenericMethodCall(e *ast.CallExpr, structType ast.Type, def *ast.StructDef, decl *ast.GenericDecl, display string) (ast.Type, error) {
+	template := funcSig{}
+	for _, p := range decl.Params {
+		template.Params = append(template.Params, p.Type)
+		template.ParamNames = append(template.ParamNames, p.Name)
+		template.DefaultValues = append(template.DefaultValues, p.DefaultValue)
+	}
+	if err := c.bindArgs(e, template); err != nil {
+		return 0, err
+	}
+	if len(e.Args) != len(decl.Params) {
+		return 0, c.errAt(e.Pos, "%s.%s() takes exactly %d argument(s), got %d", display, decl.Name, len(decl.Params), len(e.Args))
+	}
+
+	argTypes := make([]ast.Type, len(e.Args))
+	for i, arg := range e.Args {
+		if !mentionsTypeParam(decl.Params[i].Type) {
+			if err := c.typeEmptyLiteral(arg, decl.Params[i].Type); err != nil {
+				return 0, err
+			}
+		}
+		t, err := c.checkExpr(arg)
+		if err != nil {
+			return 0, err
+		}
+		argTypes[i] = t
+	}
+
+	binding := make(map[string]ast.Type, len(decl.TypeParams))
+	for i, p := range decl.Params {
+		if err := c.unifyTypeParam(e, decl, p.Type, argTypes[i], i, binding); err != nil {
+			return 0, err
+		}
+	}
+	args := make([]ast.Type, len(decl.TypeParams))
+	for i, tp := range decl.TypeParams {
+		bound, ok := binding[tp]
+		if !ok {
+			return 0, c.errAt(e.Pos,
+				"cannot infer type parameter %s of %s.%s() from the arguments; it appears in no parameter's type",
+				tp, display, decl.Name)
+		}
+		args[i] = bound
+	}
+
+	flat := genericFlatName(decl.Name, args)
+	if _, done := c.structMethods[def.Name][flat]; !done {
+		if c.instantiator == nil {
+			return 0, c.errAt(e.Pos, "internal error: no instantiator for generic method '%s'", decl.Name)
+		}
+		method, fns, newStructs, err := c.instantiator.InstantiateMethod(def, decl, args)
+		if err != nil {
+			return 0, c.errAt(e.Pos, "instantiating %s.%s<%s>: %v", display, decl.Name, typeArgList(args), err)
+		}
+		sig := funcSig{ReturnType: method.ReturnType, IsPrivate: method.IsPrivate}
+		for _, p := range method.Params {
+			sig.Params = append(sig.Params, p.Type)
+			sig.ParamNames = append(sig.ParamNames, p.Name)
+			sig.DefaultValues = append(sig.DefaultValues, p.DefaultValue)
+		}
+		for _, sd := range newStructs {
+			c.registerStructDef(sd)
+		}
+		c.pendingStructs = append(c.pendingStructs, newStructs...)
+		if c.structMethods[def.Name] == nil {
+			c.structMethods[def.Name] = map[string]funcSig{}
+		}
+		c.structMethods[def.Name][flat] = sig
+		for _, fn := range fns {
+			c.registerFuncSig(fn)
+			c.pending = append(c.pending, fn)
+		}
+	}
+
+	sig := c.structMethods[def.Name][flat]
+	e.Name = flat
+	e.IsMethodCall = true
+	e.StructType = structType
+	for i, arg := range e.Args {
+		if argTypes[i] != sig.Params[i] && !canAssign(sig.Params[i], argTypes[i], arg) {
+			return 0, c.errAt(e.Pos, "%s.%s() argument %d must be %s, got %s", display, decl.Name, i+1, typeName(sig.Params[i]), typeName(argTypes[i]))
+		}
+	}
+	return sig.ReturnType, nil
 }
 
 // isGenericFunc reports whether a bare name refers to a generic template.
@@ -68,6 +171,13 @@ func (c *Checker) checkGenericCall(e *ast.CallExpr) (ast.Type, error) {
 
 	argTypes := make([]ast.Type, len(e.Args))
 	for i, arg := range e.Args {
+		// A parameter of a concrete type gives an empty literal its type, as
+		// it does for any call: `bindings: json.Value = {}`.
+		if !mentionsTypeParam(decl.Params[i].Type) {
+			if err := c.typeEmptyLiteral(arg, decl.Params[i].Type); err != nil {
+				return 0, err
+			}
+		}
 		t, err := c.checkExpr(arg)
 		if err != nil {
 			return 0, err
@@ -346,4 +456,28 @@ func displayGeneric(decl *ast.GenericDecl) string {
 		return decl.Module + "." + strings.TrimPrefix(decl.Name, decl.Module+"_")
 	}
 	return decl.Name
+}
+
+// mentionsTypeParam reports whether a parameter type still names a type
+// parameter anywhere, and so has nothing concrete to give an argument.
+func mentionsTypeParam(t ast.Type) bool {
+	if _, ok := ast.GenericAppOf(t); ok {
+		return true
+	}
+	switch {
+	case ast.IsTypeParamType(t):
+		return true
+	case ast.IsArrayType(t):
+		return mentionsTypeParam(ast.ElementType(t))
+	case ast.IsOptionalType(t):
+		return mentionsTypeParam(ast.OptionalInnerType(t))
+	case ast.IsFuncType(t):
+		for _, p := range ast.FuncTypeParams(t) {
+			if mentionsTypeParam(p) {
+				return true
+			}
+		}
+		return mentionsTypeParam(ast.FuncTypeReturn(t))
+	}
+	return false
 }

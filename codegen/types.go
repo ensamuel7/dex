@@ -799,6 +799,28 @@ func (g *Generator) genStructFieldDescs(out *strings.Builder, structType ast.Typ
 			out.WriteString(fmt.Sprintf("{\"%s\", %s, 8, 0, NULL, dex_jv_field_enc, dex_jv_field_dec}", f.Name, fieldOffset))
 			continue
 		}
+		if ast.IsOptionalType(f.Type) {
+			kind := "7"
+			inner := ast.OptionalInnerType(f.Type)
+			switch {
+			case inner == ast.TypeString:
+				kind = "9"
+			case inner == ast.TypeInt:
+				kind = "10"
+			case inner == ast.TypeLong:
+				kind = "11"
+			case inner == ast.TypeDouble:
+				kind = "12"
+			case inner == ast.TypeBool:
+				kind = "13"
+			case isJSONOptionalStruct(f.Type) && depth < maxJSONStructDepth:
+				enc, dec := jsonOptionalStructCodecNames(f.Type)
+				out.WriteString(fmt.Sprintf("{\"%s\", %s, 14, 0, NULL, %s, %s}", f.Name, fieldOffset, enc, dec))
+				continue
+			}
+			out.WriteString(fmt.Sprintf("{\"%s\", %s, %s, 0, NULL, NULL, NULL}", f.Name, fieldOffset, kind))
+			continue
+		}
 		if encFn, decFn, ok := jsonArrayCodecNames(f.Type); ok {
 			out.WriteString(fmt.Sprintf("{\"%s\", %s, 6, 0, NULL, %s, %s}", f.Name, fieldOffset, encFn, decFn))
 			continue
@@ -892,6 +914,19 @@ func jsonStructArrayCodecNames(t ast.Type) (string, string) {
 	return "dex_jarr_enc_s_" + name, "dex_jarr_dec_s_" + name
 }
 
+func isJSONOptionalStruct(t ast.Type) bool {
+	if !ast.IsOptionalType(t) {
+		return false
+	}
+	inner := ast.OptionalInnerType(t)
+	return ast.IsStructType(inner) && !ast.IsArrayType(inner)
+}
+
+func jsonOptionalStructCodecNames(t ast.Type) (string, string) {
+	name := ast.StructName(ast.OptionalInnerType(t))
+	return "dex_jopt_enc_s_" + name, "dex_jopt_dec_s_" + name
+}
+
 func isJSONStructArray(t ast.Type) bool {
 	return ast.IsStructArrayType(t) && ast.IsStructType(ast.ElementType(t))
 }
@@ -908,8 +943,13 @@ func (g *Generator) emitArrayFieldCodecs(out *strings.Builder, program *ast.Prog
 	needed := map[ast.Type]bool{}
 	var structArrs []ast.Type
 	seenStructArr := map[ast.Type]bool{}
+	var optStructs []ast.Type
 	for _, sd := range program.Structs {
 		for _, f := range sd.Fields {
+			if isJSONOptionalStruct(f.Type) && !seenStructArr[f.Type] {
+				seenStructArr[f.Type] = true
+				optStructs = append(optStructs, f.Type)
+			}
 			if _, ok := arrayCodecSpecs[f.Type]; ok {
 				needed[f.Type] = true
 			}
@@ -944,6 +984,29 @@ func (g *Generator) emitArrayFieldCodecs(out *strings.Builder, program *ast.Prog
 		encName, decName := jsonStructArrayCodecNames(t)
 		out.WriteString(fmt.Sprintf("static const char* %s(void* _field);\n", encName))
 		out.WriteString(fmt.Sprintf("static void %s(const char* _json, void* _field);\n", decName))
+	}
+	for _, t := range optStructs {
+		encName, decName := jsonOptionalStructCodecNames(t)
+		out.WriteString(fmt.Sprintf("static const char* %s(void* _field);\n", encName))
+		out.WriteString(fmt.Sprintf("static void %s(const char* _json, void* _field);\n", decName))
+	}
+	for _, t := range optStructs {
+		inner := ast.OptionalInnerType(t)
+		innerCType := g.cType(inner)
+		def := ast.GetStructDef(inner)
+		encName, decName := jsonOptionalStructCodecNames(t)
+		out.WriteString(fmt.Sprintf("static const char* %s(void* _field) {\n", encName))
+		out.WriteString(fmt.Sprintf("    %s* _p = *(%s**)_field;\n", innerCType, innerCType))
+		out.WriteString("    if (!_p) return NULL;\n")
+		out.WriteString(fmt.Sprintf("    return dex_json_encode_struct(_p, %d, ", len(def.Fields)))
+		g.genStructFieldDescs(out, inner, 0)
+		out.WriteString(");\n}\n")
+		out.WriteString(fmt.Sprintf("static void %s(const char* _json, void* _field) {\n", decName))
+		out.WriteString(fmt.Sprintf("    %s _t; memset(&_t, 0, sizeof(%s));\n", innerCType, innerCType))
+		out.WriteString(fmt.Sprintf("    dex_json_decode_struct(_json, &_t, %d, ", len(def.Fields)))
+		g.genStructFieldDescs(out, inner, 0)
+		out.WriteString(");\n")
+		out.WriteString(fmt.Sprintf("    *(%s**)_field = %s(_t);\n}\n", innerCType, optBoxName(ast.StructName(inner))))
 	}
 	for _, t := range structArrs {
 		elemType := ast.ElementType(t)

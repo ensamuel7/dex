@@ -1,0 +1,14 @@
+fn main(): void {
+    // A backtick string is raw: no escapes, no interpolation, and it may span lines.
+    let sql: string = `SELECT "id", name
+FROM people
+WHERE note = 'a\n' AND code = ${x}`
+    assert(sql.contains("\"id\""))
+    assert(sql.contains("'a\\n'"))
+    assert(sql.contains("$" + "{x}"))
+    assert(sql.split("\n").len() == 3)
+    assert(`abc`.len() == 3)
+    assert(`` == "")
+    let joined: string = `a` +`b`
+    assert(joined == "ab")
+}

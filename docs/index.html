@@ -1681,7 +1681,7 @@ import "json"</code></pre>
 <tr><td><code><a onclick="show('mod-fmt')" style="cursor:pointer">fmt</a></code></td><td>Formatted output to stdout</td><td>2</td></tr>
 <tr><td><code><a onclick="show('mod-http')" style="cursor:pointer">http</a></code></td><td>HTTP server and client</td><td>37</td></tr>
 <tr><td><code><a onclick="show('mod-io')" style="cursor:pointer">io</a></code></td><td>Read user input from stdin</td><td>5</td></tr>
-<tr><td><code><a onclick="show('mod-json')" style="cursor:pointer">json</a></code></td><td>JSON to and from structs, arrays and maps, plus the json.Value document type</td><td>2</td></tr>
+<tr><td><code><a onclick="show('mod-json')" style="cursor:pointer">json</a></code></td><td>JSON to and from structs, arrays and maps, plus the json.Value document type</td><td>3</td></tr>
 <tr><td><code><a onclick="show('mod-math')" style="cursor:pointer">math</a></code></td><td>Math functions and constants</td><td>20</td></tr>
 <tr><td><code><a onclick="show('mod-net')" style="cursor:pointer">net</a></code></td><td>Host name resolution</td><td>1</td></tr>
 <tr><td><code><a onclick="show('mod-num')" style="cursor:pointer">num</a></code></td><td>Numeric conversions between int, long and double</td><td>4</td></tr>
@@ -1963,7 +1963,9 @@ import "json"</code></pre>
 
 <div class="func-card"><div class="sig"><span class="module">json</span>.decode(<span class="ptype">json: string</span>) <span class="ret">-&gt; T | T? | T[] | T[]?  (struct target; T? and T[]? are checked)</span></div><p class="doc">Convert JSON into a typed value. Annotate the target as json.Value for a dynamic document you can index and walk, or as a struct. Recurses into nested struct fields to any depth; a nested object missing from the JSON leaves that sub-struct zeroed. Annotate the target as optional (let x: MyStruct? = json.decode(...)) for a checked decode that returns null on malformed JSON or a type mismatch instead of zero values. The target may also be a struct array (let xs: MyStruct[] = json.decode(...)), decoding a JSON array of objects.</p></div>
 
-<div class="func-card"><div class="sig"><span class="module">json</span>.encode(<span class="ptype">value: T[]|struct|map[string, V]|struct?|T[]?</span>) <span class="ret">-&gt; string</span></div><p class="doc">Convert a value to a JSON string. Accepts a json.Value, struct, array, or map[string, V], or an optional struct or array (null when absent); structs recurse into nested fields to any depth.</p></div>
+<div class="func-card"><div class="sig"><span class="module">json</span>.encode(<span class="ptype">value: T | T?</span>) <span class="ret">-&gt; string</span></div><p class="doc">Convert a value to a JSON string. Accepts anything with a JSON form: a scalar, json.Value, struct, array or map[string, V], or an optional of one (null when absent); structs recurse into nested fields to any depth.</p></div>
+
+<div class="func-card"><div class="sig"><span class="module">json</span>.of(<span class="ptype">value: T | T?</span>) <span class="ret">-&gt; json.Value</span></div><p class="doc">The value as a json.Value: a scalar, struct, array, map[string, V] or json.Value, or an optional of one (null when absent).</p></div>
 
 
 <h4>math</h4>
@@ -2813,12 +2815,12 @@ fmt.println(1000000)  // prints: 1000000</code></pre>
 
 <section id="mod-json" class="page-section">
 <h2>json<span class="badge">module</span></h2>
-<p>The <code>json</code> module is two functions — <code>encode</code> and <code>decode</code> — plus one type, <code>json.Value</code>. Use a struct when the shape is known at compile time, and <code>json.Value</code> for a document you want to index and walk.</p>
+<p>The <code>json</code> module is three functions — <code>encode</code>, <code>decode</code> and <code>of</code> — plus one type, <code>json.Value</code>. Use a struct when the shape is known at compile time, and <code>json.Value</code> for a document you want to index and walk.</p>
 <pre><code>import "json"</code></pre>
 
 <h3>encode</h3>
-<div class="func-card"><div class="sig"><span class="module">json</span>.encode(<span class="ptype">value: json.Value|struct|T[]|map[string, V]</span>) <span class="ret">-&gt; string</span></div></div>
-<p>Serialize a value to JSON text. Structs recurse into nested fields to any depth.</p>
+<div class="func-card"><div class="sig"><span class="module">json</span>.encode(<span class="ptype">value: T</span>) <span class="ret">-&gt; string</span></div></div>
+<p>Serialize a value to JSON text: a struct, array, map, <code>json.Value</code>, scalar or optional. Structs recurse into nested fields to any depth, and an absent optional is <code>null</code>.</p>
 <pre><code>let nums: int[] = [10, 20, 30]
 json.encode(nums)  // [10,20,30]
 
@@ -2828,6 +2830,12 @@ json.encode(p)     // {"name":"Alice","age":30,"active":true}
 let m: map[string, int] = {}
 m.set("x", 1)
 json.encode(m)     // {"x": 1}</code></pre>
+
+<h3>of</h3>
+<div class="func-card"><div class="sig"><span class="module">json</span>.of(<span class="ptype">value: T</span>) <span class="ret">-&gt; json.Value</span></div></div>
+<p>The value as a <code>json.Value</code>, for adding to or walking: the same shape <code>encode</code> writes.</p>
+<pre><code>let doc: json.Value = json.of(p)
+doc["name"].asString()  // "Alice"</code></pre>
 
 <h3>Object and array literals</h3>
 <p>A <code>json.Value</code> is built with an object or array literal. No per-field call is needed, and nesting is just nesting.</p>

@@ -76,12 +76,13 @@ func (c *Checker) checkStdlibCall(e *ast.CallExpr, mod *stdlib.Module) (ast.Type
 		return ast.TypeVoid, true, nil
 	}
 
-	// Special case: json.encode(value) -> string
-	if e.Module == "json" && e.Name == "encode" {
+	// json.encode(value) is the value's JSON text and json.of(value) the
+	// value as a json.Value: both take anything with a JSON form.
+	if e.Module == "json" && (e.Name == "encode" || e.Name == "of") {
 		if len(e.Args) != 1 {
-			return 0, true, c.errAt(e.Pos, "json.encode() takes exactly 1 argument, got %d", len(e.Args))
+			return 0, true, c.errAt(e.Pos, "json.%s() takes exactly 1 argument, got %d", e.Name, len(e.Args))
 		}
-		// A literal passed straight to encode is JSON construction —
+		// A literal passed straight in is JSON construction —
 		// json.encode([2, id, action, payload]) needs no annotation to
 		// say so, because there is nothing else it could mean.
 		switch e.Args[0].(type) {
@@ -94,23 +95,14 @@ func (c *Checker) checkStdlibCall(e *ast.CallExpr, mod *stdlib.Module) (ast.Type
 		if err != nil {
 			return 0, true, err
 		}
-		if argType == ast.TypeJsonValue {
-			return ast.TypeString, true, nil
-		}
-		// A struct or array that may be absent encodes as itself or as null,
-		// the way an optional field does inside a struct.
-		if ast.IsOptionalType(argType) {
-			inner := ast.OptionalInnerType(argType)
-			if !ast.IsArrayType(inner) && !ast.IsStructType(inner) {
-				return 0, true, c.errAt(e.Pos, "json.encode() takes an optional only of a struct or an array, got %s", typeName(argType))
-			}
-			return ast.TypeString, true, nil
-		}
-		if !ast.IsArrayType(argType) && !ast.IsStructType(argType) && !ast.IsMapType(argType) {
-			return 0, true, c.errAt(e.Pos, "json.encode() argument must be a json.Value, array, struct, or map, got %s", typeName(argType))
-		}
 		if ast.IsMapType(argType) && ast.MapKeyType(argType) != ast.TypeString {
-			return 0, true, c.errAt(e.Pos, "json.encode() map key type must be string for JSON serialization, got %s", typeName(ast.MapKeyType(argType)))
+			return 0, true, c.errAt(e.Pos, "json.%s() map key type must be string for JSON serialization, got %s", e.Name, typeName(ast.MapKeyType(argType)))
+		}
+		if !isJsonEncodable(argType) {
+			return 0, true, c.errAt(e.Pos, "json.%s() argument is %s, which has no JSON representation", e.Name, typeName(argType))
+		}
+		if e.Name == "of" {
+			return ast.TypeJsonValue, true, nil
 		}
 		return ast.TypeString, true, nil
 	}

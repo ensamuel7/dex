@@ -29,7 +29,9 @@ func SpecialSignature(moduleName, funcName string, fd *FuncDef) (params, ret str
 		case "set":
 			return "string, string, int|long|double|string|bool", "string", true
 		case "encode":
-			return "value: T[]|struct|map[string, V]|struct?|T[]?", "string", true
+			return "value: T | T?", "string", true
+		case "of":
+			return "value: T | T?", "json.Value", true
 		case "decode":
 			return "json: string", "T | T? | T[] | T[]?  (struct target; T? and T[]? are checked)", true
 		case "setArray":

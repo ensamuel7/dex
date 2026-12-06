@@ -337,7 +337,8 @@ const char* dex_json_array_get_raw(const char* json, int index) {
 typedef struct DexStructFieldDesc {
     const char* name;
     size_t offset;
-    int kind; // 0=int,1=bool,2=string,3=long,4=double,5=nested struct,6=array,7=unsupported,8=json.Value
+    int kind; // 0=int,1=bool,2=string,3=long,4=double,5=nested struct,6=array,7=unsupported,8=json.Value,
+              // 9=string?,10=int?,11=long?,12=double?,13=bool?,14=other optional (codecs; enc NULL is null)
     int num_sub;                     // kind 5: field count of the nested struct
     struct DexStructFieldDesc* sub;  // kind 5: descriptors for the nested struct
     // kind 6: codecs emitted by codegen. Held as pointers so this runtime never
@@ -348,6 +349,13 @@ typedef struct DexStructFieldDesc {
     void (*dec_arr)(const char* json, void* field);
 } DexStructFieldDesc;
 #endif
+
+// The optional scalars' layouts, as optionals.c declares them: this file is
+// emitted without it.
+typedef struct { _Bool has_value; int value; } DexJsonOptInt;
+typedef struct { _Bool has_value; long value; } DexJsonOptLong;
+typedef struct { _Bool has_value; double value; } DexJsonOptDouble;
+typedef struct { _Bool has_value; _Bool value; } DexJsonOptBool;
 
 // Writing an integer with snprintf spends most of the call in the format
 // parser rather than on the digits, and a struct encode writes one per numeric
@@ -389,6 +397,17 @@ static int dex_json_write_num_field(char* out, const char* key, long v) {
     return n;
 }
 
+static int dex_json_opt_absent(const void* at, int kind) {
+    switch (kind) {
+    case 9: return *(DexString* const*)at == NULL;
+    case 10: return !((const DexJsonOptInt*)at)->has_value;
+    case 11: return !((const DexJsonOptLong*)at)->has_value;
+    case 12: return !((const DexJsonOptDouble*)at)->has_value;
+    case 13: return !((const DexJsonOptBool*)at)->has_value;
+    }
+    return 0;
+}
+
 const char* dex_json_encode_struct(void* data, int num_fields, DexStructFieldDesc* fields) {
     size_t cap = 256;
     char* buf = (char*)dex_xmalloc(cap);
@@ -407,15 +426,30 @@ const char* dex_json_encode_struct(void* data, int num_fields, DexStructFieldDes
             buf = tmp;
         }
         int n = 0;
-        switch (fields[f].kind) {
+        int kind = fields[f].kind;
+        void* at = (char*)data + fields[f].offset;
+        if (kind >= 9 && kind <= 13 && dex_json_opt_absent(at, kind)) {
+            n = snprintf(buf + pos, cap - pos, "\"%s\":null", fields[f].name);
+            pos += n;
+            continue;
+        }
+        switch (kind) {
+        case 9: kind = 2; break;
+        case 10: kind = 0; at = &((DexJsonOptInt*)at)->value; break;
+        case 11: kind = 3; at = &((DexJsonOptLong*)at)->value; break;
+        case 12: kind = 4; at = &((DexJsonOptDouble*)at)->value; break;
+        case 13: kind = 1; at = &((DexJsonOptBool*)at)->value; break;
+        case 14: kind = 8; break;
+        }
+        switch (kind) {
         case 0: // int
-            n = dex_json_write_num_field(buf + pos, fields[f].name, (long)*(int*)((char*)data + fields[f].offset));
+            n = dex_json_write_num_field(buf + pos, fields[f].name, (long)*(int*)at);
             break;
         case 1: // bool
-            n = snprintf(buf + pos, cap - pos, "\"%s\":%s", fields[f].name, (*(_Bool*)((char*)data + fields[f].offset)) ? "true" : "false");
+            n = snprintf(buf + pos, cap - pos, "\"%s\":%s", fields[f].name, (*(_Bool*)(at)) ? "true" : "false");
             break;
         case 2: // string
-            { DexString* s = *(DexString**)((char*)data + fields[f].offset);
+            { DexString* s = *(DexString**)(at);
               const char* sdata = s ? s->data : "";
               size_t eklen = dex_json_escaped_len(fields[f].name);
               size_t evlen = dex_json_escaped_len(sdata);
@@ -436,15 +470,15 @@ const char* dex_json_encode_struct(void* data, int num_fields, DexStructFieldDes
               n = 0; }
             break;
         case 3: // long
-            n = dex_json_write_num_field(buf + pos, fields[f].name, *(long*)((char*)data + fields[f].offset));
+            n = dex_json_write_num_field(buf + pos, fields[f].name, *(long*)(at));
             break;
         case 4: // double
-            n = snprintf(buf + pos, cap - pos, "\"%s\":%g", fields[f].name, *(double*)((char*)data + fields[f].offset));
+            n = snprintf(buf + pos, cap - pos, "\"%s\":%g", fields[f].name, *(double*)(at));
             break;
         case 6: // array — encoded by a codegen-supplied codec
         case 8: // json.Value — written as the document it holds
-            { const char* sub = fields[f].enc_arr ? fields[f].enc_arr((char*)data + fields[f].offset) : NULL;
-              const char* subs = sub ? sub : (fields[f].kind == 8 ? "null" : "[]");
+            { const char* sub = fields[f].enc_arr ? fields[f].enc_arr(at) : NULL;
+              const char* subs = sub ? sub : (kind == 8 ? "null" : "[]");
               size_t eklen = dex_json_escaped_len(fields[f].name);
               size_t sublen = strlen(subs);
               size_t field_need = eklen + sublen + 8;
@@ -464,7 +498,7 @@ const char* dex_json_encode_struct(void* data, int num_fields, DexStructFieldDes
               n = 0; }
             break;
         case 5: // nested struct — encode recursively and splice in
-            { const char* sub = dex_json_encode_struct((char*)data + fields[f].offset,
+            { const char* sub = dex_json_encode_struct(at,
                                                        fields[f].num_sub, fields[f].sub);
               size_t eklen = dex_json_escaped_len(fields[f].name);
               size_t sublen = strlen(sub);
@@ -540,6 +574,26 @@ void dex_json_decode_struct(const char* json, void* out, int num_fields, DexStru
                   text[n] = '\0';
                   fields[f].dec_arr(text, (char*)out + fields[f].offset);
                   free(text);
+              } }
+            break;
+        case 9: case 10: case 11: case 12: case 13: case 14:
+            // An optional: absent and null leave it null.
+            { const char* raw = dex_json_find_value(json, fields[f].name);
+              void* at = (char*)out + fields[f].offset;
+              if (!raw || strncmp(raw, "null", 4) == 0) break;
+              switch (fields[f].kind) {
+              case 9: *(DexString**)at = dex_string_from_cstr(dex_json_get(json, fields[f].name)); break;
+              case 10: ((DexJsonOptInt*)at)->has_value = 1; ((DexJsonOptInt*)at)->value = dex_json_get_int(json, fields[f].name); break;
+              case 11: ((DexJsonOptLong*)at)->has_value = 1; ((DexJsonOptLong*)at)->value = dex_json_get_long(json, fields[f].name); break;
+              case 12: ((DexJsonOptDouble*)at)->has_value = 1; ((DexJsonOptDouble*)at)->value = dex_json_get_double(json, fields[f].name); break;
+              case 13: ((DexJsonOptBool*)at)->has_value = 1; ((DexJsonOptBool*)at)->value = dex_json_get_bool(json, fields[f].name); break;
+              case 14:
+                  if (fields[f].dec_arr) {
+                      const char* text = dex_json_get(json, fields[f].name);
+                      fields[f].dec_arr(text, at);
+                      free((void*)text);
+                  }
+                  break;
               } }
             break;
         case 5: // nested struct — decode the raw sub-object recursively
@@ -659,7 +713,10 @@ static int dex_json_kind_ok(const char* v, int kind) {
     case 2: return (*v == '"' || *v == '{' || *v == '[');
     case 5: return (*v == '{');
     case 6: return (*v == '[');
-    case 8: return 1;
+    case 8: case 14: return 1;
+    case 9: return dex_json_kind_ok(v, 2);
+    case 10: case 11: case 12: return dex_json_kind_ok(v, 0);
+    case 13: return dex_json_kind_ok(v, 1);
     }
     return 1;
 }

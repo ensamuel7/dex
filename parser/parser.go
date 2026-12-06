@@ -730,6 +730,7 @@ func (p *Parser) parseStructDef() (*ast.StructDef, error) {
 
 	var fields []ast.StructField
 	var methods []ast.Function
+	var genericMethods []ast.GenericDecl
 
 	// Constructor params become fields
 	for _, cp := range constructorParams {
@@ -749,6 +750,15 @@ func (p *Parser) parseStructDef() (*ast.StructDef, error) {
 		} else if p.check(token.TokenPublic) {
 			isPublic = true
 			p.advance()
+		}
+
+		if p.isGenericMethodAhead() {
+			decl, err := p.captureGenericMethod(isPrivate)
+			if err != nil {
+				return nil, err
+			}
+			genericMethods = append(genericMethods, *decl)
+			continue
 		}
 
 		// Check if this is a method (fn/function keyword)
@@ -780,6 +790,9 @@ func (p *Parser) parseStructDef() (*ast.StructDef, error) {
 		tag := ""
 		if p.check(token.TokenTag) {
 			tag = p.current().Value
+			if strings.Contains(tag, "\n") {
+				return nil, p.errorf("a field tag is one line")
+			}
 			p.advance()
 		}
 		fields = append(fields, ast.StructField{Name: fieldName, Type: fieldType, IsPrivate: isPrivate, Annotations: annotations, Tag: tag})
@@ -793,9 +806,9 @@ func (p *Parser) parseStructDef() (*ast.StructDef, error) {
 	// Methods go into the registry too, not only onto the returned def:
 	// interface satisfaction is decided from the registered type, and without
 	// them every struct was found to be missing every method.
-	ast.RegisterStructType(ast.StructDef{Name: flatName, Module: p.module, Fields: fields, Methods: methods, ConstructorParams: constructorParams, Pos: namePos})
+	ast.RegisterStructType(ast.StructDef{Name: flatName, Module: p.module, Fields: fields, Methods: methods, GenericMethods: genericMethods, ConstructorParams: constructorParams, Pos: namePos})
 
-	return &ast.StructDef{Name: flatName, Module: p.module, Fields: fields, Methods: methods, ConstructorParams: constructorParams, Pos: namePos}, nil
+	return &ast.StructDef{Name: flatName, Module: p.module, Fields: fields, Methods: methods, GenericMethods: genericMethods, ConstructorParams: constructorParams, Pos: namePos}, nil
 }
 
 func (p *Parser) parseFunction() (*ast.Function, error) {

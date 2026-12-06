@@ -1,0 +1,42 @@
+import "modules/genericMethods/user" as "User"
+
+struct Box<T> {
+    value: T
+
+    fn with<U>(other: U): string {
+        return "${value}/${other}"
+    }
+
+    fn mapped<U>(f: fn(T): U): Box<U> {
+        return Box<U> { value: f(value) }
+    }
+}
+
+struct Counter {
+    n: int
+
+    fn bumped<V>(by: V[]): int {
+        return n + by.len()
+    }
+}
+
+fn main(): void {
+    // Each call infers the method's own type parameter from its argument.
+    let b = Box<int> { value: 2 }
+    assert(b.with("x") == "2/x")
+    assert(b.with(1.5) == "2/1.5")
+    assert(b.mapped(fn(v: int): string {
+        return "#${v}"
+    }).value == "#2")
+
+    let c = Counter { n: 1 }
+    assert(c.bumped([true, false]) == 3)
+    assert(c.bumped(["a"]) == 2)
+
+    // A module's struct, through forward, and from inside another of its methods.
+    let id: long = 7
+    assert(User.where("id", id).where("ok", true).describe() == "users id=7 ok=true")
+    assert(User.named("ada").describe() == "users name=\"ada\"")
+    assert(User.whereIn("id", [1, 2]).describe() == "users id in=[1,2]")
+    assert(User.query().pair(1, "x").describe() == "users a=1 b=\"x\"")
+}

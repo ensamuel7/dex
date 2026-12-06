@@ -18,6 +18,10 @@ func (c *Checker) checkStructMethodCall(e *ast.CallExpr, structType ast.Type, di
 	}
 	sig, ok := c.structMethods[def.Name][e.Name]
 	if !ok {
+		if decl := genericMethodOf(def, e.Name); decl != nil {
+			t, err := c.checkGenericMethodCall(e, structType, def, decl, display)
+			return t, true, err
+		}
 		return c.checkFieldCall(e, def, display)
 	}
 	e.IsMethodCall = true

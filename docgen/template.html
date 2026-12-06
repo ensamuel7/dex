@@ -2181,12 +2181,12 @@ fmt.println(1000000)  // prints: 1000000</code></pre>
 <!-- json module -->
 <section id="mod-json" class="page-section">
 <h2>json<span class="badge">module</span></h2>
-<p>The <code>json</code> module is two functions — <code>encode</code> and <code>decode</code> — plus one type, <code>json.Value</code>. Use a struct when the shape is known at compile time, and <code>json.Value</code> for a document you want to index and walk.</p>
+<p>The <code>json</code> module is three functions — <code>encode</code>, <code>decode</code> and <code>of</code> — plus one type, <code>json.Value</code>. Use a struct when the shape is known at compile time, and <code>json.Value</code> for a document you want to index and walk.</p>
 <pre><code>import "json"</code></pre>
 
 <h3>encode</h3>
-<div class="func-card"><div class="sig"><span class="module">json</span>.encode(<span class="ptype">value: json.Value|struct|T[]|map[string, V]</span>) <span class="ret">-&gt; string</span></div></div>
-<p>Serialize a value to JSON text. Structs recurse into nested fields to any depth.</p>
+<div class="func-card"><div class="sig"><span class="module">json</span>.encode(<span class="ptype">value: T</span>) <span class="ret">-&gt; string</span></div></div>
+<p>Serialize a value to JSON text: a struct, array, map, <code>json.Value</code>, scalar or optional. Structs recurse into nested fields to any depth, and an absent optional is <code>null</code>.</p>
 <pre><code>let nums: int[] = [10, 20, 30]
 json.encode(nums)  // [10,20,30]
 
@@ -2196,6 +2196,12 @@ json.encode(p)     // {"name":"Alice","age":30,"active":true}
 let m: map[string, int] = {}
 m.set("x", 1)
 json.encode(m)     // {"x": 1}</code></pre>
+
+<h3>of</h3>
+<div class="func-card"><div class="sig"><span class="module">json</span>.of(<span class="ptype">value: T</span>) <span class="ret">-&gt; json.Value</span></div></div>
+<p>The value as a <code>json.Value</code>, for adding to or walking: the same shape <code>encode</code> writes.</p>
+<pre><code>let doc: json.Value = json.of(p)
+doc["name"].asString()  // "Alice"</code></pre>
 
 <h3>Object and array literals</h3>
 <p>A <code>json.Value</code> is built with an object or array literal. No per-field call is needed, and nesting is just nesting.</p>

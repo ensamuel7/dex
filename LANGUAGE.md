@@ -673,9 +673,9 @@ struct Book {
 ```
 
 The format is space-separated `key:"value"` pairs, so one field can carry
-several namespaces at once. A tag is **raw**: no escape sequences, no
-interpolation, which is what lets an SQL fragment like `COALESCE(a.name, '')` be
-written exactly as it will be used.
+several namespaces at once. A tag is a [raw string](#raw-strings) on one line:
+no escape sequences, no interpolation, which is what lets an SQL fragment like
+`COALESCE(a.name, '')` be written exactly as it will be used.
 
 Tags are read back through [`reflect.fieldTag`](#reflect):
 
@@ -1296,8 +1296,33 @@ fmt.println("inline ${n}")
   several interpolations costs one allocation for the result rather than one per
   concatenation.
 
-Interpolation is a string *literal* feature. A [tag](#tags) is raw and does not
-interpolate.
+Interpolation is a feature of the double-quoted literal. A [raw
+string](#raw-strings) does not interpolate.
+
+### Raw strings
+
+A string between backticks is raw: what is written is the string. There are no
+escape sequences and no interpolation, and it may span lines, so SQL, a
+regular expression or a block of text is written as it will be used:
+
+```dex
+let sql: string = `SELECT b.name, count(*) AS tasks
+FROM boards b
+WHERE b.team_id = :team AND b.note <> 'n/a\n'
+GROUP BY b.name`
+```
+
+- Every character between the backticks is kept, newlines and indentation
+  included. A backtick cannot appear inside one.
+- `\n` is a backslash and an `n`, and `${team}` is those seven characters. A
+  value belongs in a bound parameter, not in the text of a query, which is why
+  a raw string does not interpolate; build a string from parts with a
+  double-quoted literal.
+- It is a `string` like any other: `` `abc`.len() `` is `3`, and it
+  concatenates with `+`.
+- The same literal on one line after a struct field's type is that field's
+  [tag](#field-tags).
+- The formatter leaves it exactly as written.
 
 ### String methods
 
@@ -1959,6 +1984,43 @@ hasMany(users, posts, "user_id")          // localKey is "id"
 hasMany(users, posts, "author_id", "uid")
 ```
 
+A parameter of a concrete type gives an empty literal default its type, as a
+call's argument does: `bindings: json.Value = {}` and `names: string[] = []`
+need no annotation.
+
+### Generic methods
+
+A struct's method may take type parameters of its own, written after its name.
+Each call infers them from its arguments, and each distinct set becomes one
+method of the struct:
+
+```dex
+struct Query<T> {
+    filters: string[]
+
+    fn where<V>(column: string, value: V): Query<T> {
+        let all: string[] = filters[:]
+        all.push(column + "=" + json.encode(value))
+        return Query<T> { filters: all }
+    }
+
+    fn whereIn<V>(column: string, values: V[]): Query<T> {
+        return where(column + " in", values)
+    }
+}
+
+let q = users.where("team_id", teamId).where("active", true)   // where<long>, then where<bool>
+```
+
+- The struct may itself be generic or not; inside the method its own type
+  parameters and the struct's are both in scope, and they must not share a name.
+- A generic method calls the struct's other methods, generic ones included,
+  bare, as any method does, and is reached through [`forward`](#forwarding-a-modules-calls)
+  like any other: `User.where("id", id)`.
+- Its type parameters are inferred, never written: there is no
+  `q.where<long>(...)`. One that appears in no parameter's type is reported at the call.
+- Only calls instantiate one, so `let f = q.where` is an error.
+
 ### Generic functions in modules
 
 A module may declare a generic function, and any file calls it like the
@@ -1999,7 +2061,10 @@ function or struct, which is why the code generator needs no knowledge of
 generics at all — `Dex_Box_int` falls out of the existing struct path.
 
 A struct's instantiation happens in the parser, where the type arguments are
-written. A function's happens in the type checker, because inferring them needs
+written. A generic method is captured with the substitution of the struct
+instance it belongs to, and instantiated like a function: the checker infers its
+type arguments at a call and the parser re-parses it with both bindings, as a
+method named `where_long`. A function's happens in the type checker, because inferring them needs
 the argument types and only the checker has those; the checker asks the parser
 to re-parse, registers the result, and appends it to the program, where the
 body-checking pass reaches it like any other function.
@@ -3535,13 +3600,17 @@ fn main(): void {
 
 ### json
 
-Encode and decode JSON. The module has two functions — `json.encode` and
-`json.decode` — and one type, `json.Value`.
+Encode and decode JSON. The module has three functions — `json.encode`,
+`json.decode` and `json.of` — and one type, `json.Value`.
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `encode` | `encode(value: json.Value \| struct \| T[] \| map[string, V] \| struct? \| T[]?): string` | Serialize a value to JSON text; an absent optional is `null` |
+| `encode` | `encode(value: T \| T?): string` | Serialize a value to JSON text; an absent optional is `null` |
 | `decode` | `decode(json: string \| json.Value): T` | Parse JSON into `json.Value`, a struct, or a struct array |
+| `of`     | `of(value: T \| T?): json.Value` | The value as a `json.Value`; an absent optional is null |
+
+`T` is anything with a JSON form: `int`, `long`, `double`, `bool`, `char`,
+`string`, `json.Value`, a struct, an array, or a `map[string, V]`.
 
 #### Structs
 
@@ -3602,14 +3671,27 @@ are spelled out, anything else below `0x20` becomes `\u00XX`, and valid UTF-8
 above that passes through unchanged. `\uXXXX` on input is decoded, surrogate
 pairs included.
 
-An optional struct or array encodes as its value, or as `null` when it is
-absent, the way an optional field does inside a struct. Decoding that `null`
-into a `T?` gives `null` back:
+An optional encodes as its value, or as `null` when it is absent, whether it
+is passed to `json.encode`, written in a `json.Value` literal, or is a struct's
+field. An optional field decodes back the same way: `null` and an absent key are
+`null`, anything else is the value:
 
 ```dex
+struct Member {
+    email: string
+    verifiedAt: string?
+    age: int?
+}
+
 let found: User? = findUser(id)
-let body: string = json.encode(found)   // {"name":...} or null
+let body: string = json.encode(found)                // {"name":...} or null
+let at: string? = member.verifiedAt
+let doc: json.Value = { email: member.email, verifiedAt: at }   // "verifiedAt":null when absent
+let m: Member = json.decode("{\"email\":\"a@b\",\"verifiedAt\":null}")   // m.verifiedAt == null
 ```
+
+A scalar encodes too: `json.encode(42)` is `42` and `json.encode("hi")` is
+`"hi"`.
 
 #### Checked decoding
 
@@ -3738,6 +3820,19 @@ let envelope: json.Value = json.decode(raw)
 let body: Point = json.decode(envelope["body"])
 ```
 
+`json.of` goes the other way, from a typed value to a `json.Value`, for a struct
+or a value of any other type that is to be read, passed on or nested as a
+document:
+
+```dex
+let shown: json.Value = json.of(TaskResource.make(task))
+let ids: json.Value = json.of(user.teamIds)
+let none: json.Value = json.of(null)
+let empty: json.Value = {}
+```
+
+The empty object is the literal `{}` wherever the type is `json.Value`.
+
 Malformed input decodes to a null value rather than failing the program, so
 `isNull()` is the check for "this was not JSON":
 
@@ -3819,6 +3914,17 @@ The subject is held to the same rules a [reflect setter](#writing-fields) is: a
 `&Struct` or a local variable, never a by-value parameter, an array element, or
 a temporary. A `string` field's old reference is released and the column's
 freshly-read one moves in, so filling the same struct in a loop does not leak.
+
+A nullable column is an optional field — `string?`, `long?`, `int?`, `double?`
+or `bool?` — which reads `NULL` as `null` and anything else as the value:
+
+```dex
+struct Task {
+    id: long
+    dueOn: string?
+    points: int?
+}
+```
 
 | Function | Signature                                     | Description                              |
 |----------|-----------------------------------------------|------------------------------------------|
@@ -4870,6 +4976,8 @@ let b: string = str.fromBool(true)    // "true"
 | `\\`     | Backslash      |
 | `\"`     | Double quote   |
 
+A [raw string](#raw-strings) has none: its backslashes are backslashes.
+
 ### reflect
 
 Reads and writes a struct's fields by position, so a function can walk a value
@@ -4924,7 +5032,7 @@ active (bool) = true
 | `reflect.asDouble(value, index)` | `double` | As above, for `double`. |
 | `reflect.asBool(value, index)` | `bool` | As above, for `bool`. |
 | `reflect.asString(value, index)` | `string` | As above, for `string`. |
-| `reflect.toString(value, index)` | `string` | The field rendered as text whatever its type. `""` for a `struct` or `array` field — use `json.encode` for those. |
+| `reflect.toString(value, index)` | `string` | The field rendered as text whatever its type. `""` for a `struct` or `array` field — use `json.encode` for those — and for an absent optional. |
 | `reflect.setInt(value, index, to)` | `bool` | Write an `int` field. `false` without writing if the index is out of range or the field is another type. |
 | `reflect.setLong(value, index, to)` | `bool` | As above, for `long`. |
 | `reflect.setDouble(value, index, to)` | `bool` | As above, for `double`. |

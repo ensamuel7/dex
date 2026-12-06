@@ -489,3 +489,22 @@ func TestCarriageReturnEscape(t *testing.T) {
 		t.Errorf("char = %q, want %q", toks[1].Value, "\r")
 	}
 }
+
+func TestRawStringSpansLines(t *testing.T) {
+	toks, err := NewWithFile("let s = `a\\n${b}\n  c`", "x.dx").Tokenize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw *token.Token
+	for i := range toks {
+		if toks[i].Kind == token.TokenTag {
+			raw = &toks[i]
+		}
+	}
+	if raw == nil || raw.Value != "a\\n${b}\n  c" {
+		t.Fatalf("raw string token = %v, want the text verbatim", raw)
+	}
+	if _, err := NewWithFile("let s = `open", "x.dx").Tokenize(); err == nil || !strings.Contains(err.Error(), "unterminated raw string") {
+		t.Fatalf("err = %v, want unterminated raw string", err)
+	}
+}

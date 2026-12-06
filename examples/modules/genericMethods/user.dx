@@ -1,0 +1,16 @@
+import "builder"
+
+struct User {
+    id: long
+    name: string
+}
+
+fn query(): builder.Query<User> {
+    return builder.of("users", User {})
+}
+
+forward query()
+
+fn named(name: string): builder.Query<User> {
+    return query().where("name", name)
+}

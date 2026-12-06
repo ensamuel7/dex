@@ -164,3 +164,71 @@ func TestParseGenericErrors(t *testing.T) {
 		})
 	}
 }
+
+// A method with type parameters of its own is a template on its struct, with
+// its signature read for inference, and is not among the ordinary methods.
+func TestParseGenericMethodCapture(t *testing.T) {
+	prog := parse(t, `
+	struct Bag {
+		items: string[]
+
+		fn add<V>(value: V, tags: string[] = []): Bag {
+			return Bag { items: items }
+		}
+
+		fn size(): int {
+			return items.len()
+		}
+	}
+	fn main(): int {
+		return 0
+	}`)
+
+	sd := prog.Structs[0]
+	if len(sd.Methods) != 1 || sd.Methods[0].Name != "size" {
+		t.Fatalf("methods = %v, want only size", sd.Methods)
+	}
+	if len(sd.GenericMethods) != 1 {
+		t.Fatalf("GenericMethods = %d, want 1", len(sd.GenericMethods))
+	}
+	gm := sd.GenericMethods[0]
+	if gm.Name != "add" || len(gm.TypeParams) != 1 || gm.TypeParams[0] != "V" {
+		t.Errorf("generic method = %s%v, want add[V]", gm.Name, gm.TypeParams)
+	}
+	if len(gm.Params) != 2 || !ast.IsTypeParamType(gm.Params[0].Type) || gm.Params[1].DefaultValue == nil {
+		t.Errorf("params = %+v, want (value: V, tags with a default)", gm.Params)
+	}
+}
+
+func TestParseGenericMethodShadowsStructParam(t *testing.T) {
+	err := parseError(t, `
+	struct Box<T> {
+		value: T
+
+		fn with<T>(other: T): string {
+			return ""
+		}
+	}
+	fn main(): int {
+		let b: Box<int> = Box<int> { value: 1 }
+		return 0
+	}`)
+	if err == nil || !strings.Contains(err.Error(), "already has") {
+		t.Fatalf("err = %v, want the type parameter clash", err)
+	}
+}
+
+// A default written with braces is part of the parameter list, not the body.
+func TestParseGenericBraceDefault(t *testing.T) {
+	prog := parse(t, `
+	fn show<T>(x: T, opts: json.Value = {}): T {
+		return x
+	}
+	fn main(): int {
+		return 0
+	}`)
+	gf := prog.GenericFuncs[0]
+	if len(gf.Params) != 2 || gf.Params[1].DefaultValue == nil {
+		t.Fatalf("params = %+v, want opts with a default", gf.Params)
+	}
+}

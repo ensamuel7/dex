@@ -1,0 +1,54 @@
+import "db"
+import "reflect"
+
+struct Task {
+    id: long
+    title: string
+    dueOn: string?
+    points: int?
+    estimate: double?
+    done: bool?
+    parent: long?
+}
+
+fn main(): void {
+    let conn: int = db.open("sqlite", ":memory:")
+    assert(conn != -1)
+    db.exec(
+        conn,
+        "CREATE TABLE tasks (id INTEGER, title TEXT, due_on TEXT, points INTEGER, estimate REAL, done INTEGER, parent INTEGER)"
+    )
+    db.exec(conn, "INSERT INTO tasks VALUES (1, 'a', '2026-12-01', 3, 1.5, 1, 9)")
+    db.exec(conn, "INSERT INTO tasks VALUES (2, 'b', NULL, NULL, NULL, NULL, NULL)")
+
+    // NULL reads as null into an optional field, anything else as its value.
+    let rows: int = db.query(conn, "SELECT id, title, due_on, points, estimate, done, parent FROM tasks ORDER BY id")
+    let t: Task = Task {}
+    assert(db.next(rows))
+    db.fill(t, rows)
+    let due: string? = t.dueOn
+    assert(due != null && due == "2026-12-01")
+    let points: int? = t.points
+    assert(points != null && points == 3)
+    let estimate: double? = t.estimate
+    assert(estimate != null && estimate == 1.5)
+    let done: bool? = t.done
+    assert(done != null && done)
+    let parent: long? = t.parent
+    assert(parent != null && parent == 9)
+    assert(reflect.toString(t, 2) == "2026-12-01" && reflect.toString(t, 6) == "9")
+
+    // Filling the same struct again replaces each value, null included.
+    assert(db.next(rows))
+    db.fill(t, rows)
+    assert(t.title == "b")
+    let none: string? = t.dueOn
+    assert(none == null)
+    let nop: int? = t.points
+    assert(nop == null)
+    let nod: bool? = t.done
+    assert(nod == null)
+    assert(reflect.toString(t, 2) == "" && reflect.toString(t, 6) == "")
+    db.free(rows)
+    db.close(conn)
+}

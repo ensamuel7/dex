@@ -1101,6 +1101,9 @@ func FlattenStructMethods(program *ast.Program) {
 		for _, m := range sd.Methods {
 			methodNames[m.Name] = true
 		}
+		for _, m := range sd.GenericMethods {
+			methodNames[m.Name] = true
+		}
 		for _, f := range sd.Fields {
 			fieldNames[f.Name] = true
 			// A field holding a function is called bare the way a sibling
@@ -1563,6 +1566,56 @@ func (in Instantiator) InstantiateFunc(name string, args []ast.Type) (*ast.Funct
 		return nil, nil, nil, err
 	}
 	return fn, structs, in.instanceMethods(structs), nil
+}
+
+// InstantiateMethod builds one instantiation of a struct's generic method and
+// flattens it as the struct's other methods were: in its module's scope for a
+// module's struct. The functions returned are the method and the methods of
+// any struct its signature or body instantiated.
+func (in Instantiator) InstantiateMethod(owner *ast.StructDef, decl *ast.GenericDecl, args []ast.Type) (*ast.Function, []ast.Function, []ast.StructDef, error) {
+	flat := parser.MangleGenericName(decl.Name, args)
+	scope := in.Program.ModuleScopes[decl.Module]
+	var aliases map[string]string
+	var stdTypes []string
+	if decl.Module != "" && scope != nil {
+		aliases, stdTypes = scope.Aliases, scope.StdTypes
+	}
+	// An instance another file's parser built is already the program's; this
+	// parser has to know it too, or it would build it a second time.
+	built := map[string]bool{}
+	for _, sd := range in.Program.Structs {
+		built[sd.Name] = true
+		in.Parser.AddStructName(sd.Name)
+	}
+	fn, made, err := in.Parser.InstantiateMethod(decl, args, flat, aliases, stdTypes)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var structs []ast.StructDef
+	for _, sd := range made {
+		if !built[sd.Name] {
+			structs = append(structs, sd)
+		}
+	}
+
+	// Only the new method is flattened, but a bare call in its body to any of
+	// the struct's methods still means the receiver's, so every name is known.
+	sd := *owner
+	sd.Methods = []ast.Function{*fn}
+	sd.GenericMethods = append([]ast.GenericDecl(nil), owner.GenericMethods...)
+	for _, m := range owner.Methods {
+		sd.GenericMethods = append(sd.GenericMethods, ast.GenericDecl{Name: m.Name})
+	}
+	var fns []ast.Function
+	if decl.Module != "" && scope != nil {
+		fns = methodsInScope([]ast.StructDef{sd}, scope)
+	} else {
+		fns = flattenMethods([]ast.StructDef{sd})
+		for i := range fns {
+			renameModuleRefs(&fns[i], in.Program.ModuleAliases)
+		}
+	}
+	return fn, append(fns, in.instanceMethods(structs)...), structs, nil
 }
 
 // instanceMethods makes the methods of structs an instantiation built: a module

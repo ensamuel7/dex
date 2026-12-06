@@ -21,7 +21,14 @@ func init() {
 				ParamNames: []string{"value"},
 				ReturnType: ast.TypeString,
 				CName:      "",
-				Doc:        "Convert a value to a JSON string. Accepts a json.Value, struct, array, or map[string, V], or an optional struct or array (null when absent); structs recurse into nested fields to any depth.",
+				Doc:        "Convert a value to a JSON string. Accepts anything with a JSON form: a scalar, json.Value, struct, array or map[string, V], or an optional of one (null when absent); structs recurse into nested fields to any depth.",
+			},
+			"of": {
+				Params:     nil, // polymorphic — special-cased in checker/codegen
+				ParamNames: []string{"value"},
+				ReturnType: ast.TypeJsonValue,
+				CName:      "",
+				Doc:        "The value as a json.Value: a scalar, struct, array, map[string, V] or json.Value, or an optional of one (null when absent).",
 			},
 			"decode": {
 				Params:     nil, // polymorphic — resolved from assignment context

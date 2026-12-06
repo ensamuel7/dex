@@ -259,6 +259,21 @@ func (g *Generator) emitDbFillerForKey(out *strings.Builder, sd ast.StructDef, c
 			out.WriteString(fmt.Sprintf("    // %s is tagged %s:\"-\" — not selected, and takes no column\n", f.Name, key))
 			continue
 		}
+		if ast.IsOptionalType(f.Type) {
+			// NULL is null; anything else is read as the inner type would be.
+			switch inner := ast.OptionalInnerType(f.Type); inner {
+			case ast.TypeString:
+				out.WriteString(fmt.Sprintf("    { DexString* _v = dex_db_is_null(rows, %d) ? NULL : dex_db_col_dexstr(rows, %d); dex_release(s->%s); s->%s = _v; }\n", col, col, f.Name, f.Name))
+				col++
+				continue
+			case ast.TypeLong, ast.TypeInt, ast.TypeDouble, ast.TypeBool:
+				read := map[ast.Type]string{ast.TypeLong: "long", ast.TypeInt: "int", ast.TypeDouble: "double", ast.TypeBool: "bool"}[inner]
+				out.WriteString(fmt.Sprintf("    s->%s.has_value = !dex_db_is_null(rows, %d);\n", f.Name, col))
+				out.WriteString(fmt.Sprintf("    s->%s.value = s->%s.has_value ? dex_db_col_%s(rows, %d) : 0;\n", f.Name, f.Name, read, col))
+				col++
+				continue
+			}
+		}
 		switch f.Type {
 		case ast.TypeString:
 			out.WriteString(fmt.Sprintf("    { DexString* _v = dex_db_col_dexstr(rows, %d); dex_release(s->%s); s->%s = _v; }\n", col, f.Name, f.Name))
@@ -351,6 +366,16 @@ func (g *Generator) emitReflectShow(out *strings.Builder, sd ast.StructDef, cTyp
 			out.WriteString(fmt.Sprintf("        case %d: return dex_string_from_lit(s->%s ? \"true\" : \"false\");\n", i, f.Name))
 		case f.Type == ast.TypeChar:
 			out.WriteString(fmt.Sprintf("        case %d: buf[0] = (char)s->%s; buf[1] = '\\0'; return dex_string_from_lit(buf);\n", i, f.Name))
+		case f.Type == ast.OptionalTypeOf(ast.TypeString):
+			out.WriteString(fmt.Sprintf("        case %d: return s->%s ? (DexString*)dex_retained(s->%s) : dex_string_from_lit(\"\");\n", i, f.Name, f.Name))
+		case ast.IsOptionalType(f.Type) && ast.IsValueType(ast.OptionalInnerType(f.Type)) && ast.OptionalInnerType(f.Type) != ast.TypeChar:
+			// An absent optional reads as "", the way a field with no text form does.
+			format := map[ast.Type]string{ast.TypeInt: "%d", ast.TypeLong: "%ld", ast.TypeDouble: "%g"}[ast.OptionalInnerType(f.Type)]
+			if ast.OptionalInnerType(f.Type) == ast.TypeBool {
+				out.WriteString(fmt.Sprintf("        case %d: return dex_string_from_lit(!s->%s.has_value ? \"\" : s->%s.value ? \"true\" : \"false\");\n", i, f.Name, f.Name))
+			} else if format != "" {
+				out.WriteString(fmt.Sprintf("        case %d: if (!s->%s.has_value) return dex_string_from_lit(\"\"); snprintf(buf, sizeof(buf), \"%s\", s->%s.value); return dex_string_from_lit(buf);\n", i, f.Name, format, f.Name))
+			}
 		}
 	}
 	out.WriteString("        default: break;\n    }\n")

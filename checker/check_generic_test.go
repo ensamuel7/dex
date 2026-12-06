@@ -271,6 +271,10 @@ func TestGenericStructFieldTypeEnforced(t *testing.T) {
 // which is what makes a real build's instantiator.
 type parserInstantiator struct{ *parser.Parser }
 
+func (pi parserInstantiator) InstantiateMethod(owner *ast.StructDef, decl *ast.GenericDecl, args []ast.Type) (*ast.Function, []ast.Function, []ast.StructDef, error) {
+	return nil, nil, nil, nil
+}
+
 func (pi parserInstantiator) InstantiateFunc(name string, args []ast.Type) (*ast.Function, []ast.StructDef, []ast.Function, error) {
 	fn, structs, err := pi.Parser.InstantiateFunc(name, args)
 	return fn, structs, nil, err

@@ -93,6 +93,11 @@ func (g *Generator) genJsonValueFrom(out *strings.Builder, e ast.Expr, t ast.Typ
 		return
 	}
 
+	if ast.IsOptionalType(t) {
+		g.genJsonValueOptional(out, e, t)
+		return
+	}
+
 	// Routed through their JSON text so there is one definition of how each
 	// shape serializes.
 	if ast.IsStructType(t) || ast.IsArrayType(t) || ast.IsStructArrayType(t) || ast.IsMapType(t) {
@@ -104,6 +109,41 @@ func (g *Generator) genJsonValueFrom(out *strings.Builder, e ast.Expr, t ast.Typ
 
 	// Unreachable: the checker rejects everything else.
 	out.WriteString("dex_jv_null()")
+}
+
+// genJsonValueOptional converts a `T?`: null when it is absent, otherwise its
+// value through a plain local of the inner type, so every shape keeps its one
+// conversion. A minted optional is released here, since only this expression
+// holds it.
+func (g *Generator) genJsonValueOptional(out *strings.Builder, e ast.Expr, t ast.Type) {
+	inner := ast.OptionalInnerType(t)
+	opt := g.nextTemp()
+	val := g.nextTemp()
+	res := g.nextTemp()
+	out.WriteString(fmt.Sprintf("({ %s %s = ", g.cType(t), opt))
+	g.genExpr(out, e)
+	out.WriteString(fmt.Sprintf("; DexJsonValue* %s; ", res))
+	switch {
+	case ast.IsValueType(inner):
+		out.WriteString(fmt.Sprintf("if (%s.has_value) { %s %s = %s.value; ", opt, g.cType(inner), val, opt))
+	case ast.IsStructType(inner) && !ast.IsArrayType(inner):
+		out.WriteString(fmt.Sprintf("if (%s) { %s %s = *%s; ", opt, g.cType(inner), val, opt))
+	default:
+		out.WriteString(fmt.Sprintf("if (%s) { %s %s = %s; ", opt, g.cType(inner), val, opt))
+	}
+	g.varTypes[val] = inner
+	if ast.IsArrayType(inner) {
+		g.arrVars[val] = inner
+	}
+	out.WriteString(fmt.Sprintf("%s = ", res))
+	g.genJsonValueFrom(out, &ast.Ident{Name: val}, inner)
+	out.WriteString(fmt.Sprintf("; } else { %s = dex_jv_null(); } ", res))
+	if g.isNewAlloc(e) && ast.NeedsRelease(t) {
+		var rel strings.Builder
+		g.emitReleaseVar(&rel, "", opt, t)
+		out.WriteString(strings.ReplaceAll(strings.TrimRight(rel.String(), "\n"), "\n", " ") + " ")
+	}
+	out.WriteString(res + "; })")
 }
 
 // Indexing and calls mint a reference; a variable or field only lends one.

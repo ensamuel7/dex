@@ -244,6 +244,10 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 		// hang them on.
 		return p.parsePostfix(&ast.StringLit{Pos: pos, Value: tok.Value}, pos)
 
+	case token.TokenTag:
+		p.advance()
+		return p.parsePostfix(&ast.StringLit{Pos: pos, Value: tok.Value}, pos)
+
 	case token.TokenInterpStringStart:
 		return p.parseStringInterp()
 

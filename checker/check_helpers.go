@@ -691,6 +691,10 @@ func isJsonEncodable(t ast.Type) bool {
 	if ast.IsMapType(t) {
 		return ast.MapKeyType(t) == ast.TypeString
 	}
+	if ast.IsOptionalType(t) {
+		inner := ast.OptionalInnerType(t)
+		return inner != ast.TypeJsonValue && !ast.IsOptionalType(inner) && isJsonEncodable(inner)
+	}
 	return false
 }
 

@@ -512,10 +512,18 @@ func TestJsonStringify(t *testing.T) {
 	}`)
 }
 
-func TestJsonStringifyNonArray(t *testing.T) {
+func TestJsonStringifyScalar(t *testing.T) {
+	mustCheck(t, `import "json" fn main(): string {
+		let n: long? = null
+		return json.encode(42) + json.encode(n)
+	}`)
+}
+
+func TestJsonStringifyNoRepresentation(t *testing.T) {
 	mustFail(t, `import "json" fn main(): string {
-		return json.encode(42)
-	}`, "json.encode() argument must be a json.Value, array, struct, or map")
+		let f = fn(): int { return 1 }
+		return json.encode(f)
+	}`, "which has no JSON representation")
 }
 
 func TestHttpRoute(t *testing.T) {

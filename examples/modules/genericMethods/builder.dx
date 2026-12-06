@@ -1,0 +1,47 @@
+import "json"
+
+struct Filter {
+    parts: string[]
+
+    fn where<V>(column: string, value: V): Filter {
+        let all: string[] = parts[:]
+        all.push(column + "=" + shown(value))
+        return Filter { parts: all }
+    }
+}
+
+struct Query<T> {
+    table: string
+    sample: T
+    filter: Filter
+
+    fn where<V>(column: string, value: V): Query<T> {
+        return Query<T> { table: table, sample: sample, filter: filter.where(column, value) }
+    }
+
+    fn whereIn<V>(column: string, values: V[]): Query<T> {
+        return where(column + " in", values)
+    }
+
+    fn pair<A, B>(a: A, b: B): Query<T> {
+        return where("a", a).where("b", b)
+    }
+
+    fn describe(): string {
+        let out: string = table
+        foreach (filter.parts as p) {
+            out = out + " " + p
+        }
+
+        return out
+    }
+}
+
+private fn shown<V>(value: V): string {
+    return json.encode(value)
+}
+
+fn of<T>(table: string, sample: T): Query<T> {
+    let none: string[] = []
+    return Query<T> { table: table, sample: sample, filter: Filter { parts: none } }
+}

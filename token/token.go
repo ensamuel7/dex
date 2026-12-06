@@ -32,9 +32,10 @@ const (
 	TokenInt
 	TokenFloat
 	TokenString
-	// TokenTag is a backtick-delimited field tag: opaque metadata the compiler
-	// stores and never interprets. Raw — no escape sequences — so a tag can hold
-	// the quotes and backslashes an SQL expression needs.
+	// TokenTag is a backtick-delimited raw string: a field tag after a field's
+	// type, opaque metadata the compiler stores and never interprets, and a
+	// string literal in an expression. Raw — no escape sequences and no
+	// interpolation — so it can hold the quotes and backslashes SQL needs.
 	TokenTag
 	TokenPercent
 	TokenPlus

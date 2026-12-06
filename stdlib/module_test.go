@@ -100,8 +100,8 @@ func TestJsonFunctionSignatures(t *testing.T) {
 			t.Errorf("json.%s CName = %q, want empty (special-cased)", name, fd.CName)
 		}
 	}
-	if n := len(Lookup("json").Funcs); n != 2 {
-		t.Errorf("json module has %d functions, want 2 (encode, decode)", n)
+	if n := len(Lookup("json").Funcs); n != 3 {
+		t.Errorf("json module has %d functions, want 3 (encode, decode, of)", n)
 	}
 	for _, gone := range []string{"new", "set", "setObj", "setArray", "get", "getInt",
 		"getBool", "getDouble", "getLong", "arrayNew", "arrayLen", "arrayGet",

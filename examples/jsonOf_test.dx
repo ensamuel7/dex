@@ -1,0 +1,80 @@
+import "json"
+
+struct Point {
+    x: int
+    y: int
+}
+
+struct Member {
+    id: long
+    email: string
+    verifiedAt: string?
+    age: int?
+    score: double?
+    admin: bool?
+    visits: long?
+    home: Point?
+}
+
+fn maybe(s: string): string? {
+    if (s.isEmpty()) {
+        return null
+    }
+
+    return s + "!"
+}
+
+fn main(): void {
+    // Any value with a JSON form becomes a json.Value without a text round trip in the source.
+    let p: json.Value = json.of(Point { x: 1, y: 2 })
+    assert(p["y"].asInt() == 2)
+    let ids: long[] = [3, 4]
+    assert(json.of(ids)[1].asLong() == 4)
+    assert(json.of(7).asInt() == 7)
+    assert(json.of("hi").asString() == "hi")
+    assert(json.of(true).asBool())
+    let empty: json.Value = {}
+    assert(empty.isObject() && empty.len() == 0)
+
+    // An optional is its value, or null.
+    let some: string? = maybe("a")
+    let none: string? = maybe("")
+    let n: long? = 5
+    assert(json.of(some).asString() == "a!")
+    assert(json.of(none).isNull())
+    assert(json.of(n).asLong() == 5)
+    let doc: json.Value = { some: some, none: none, n: n, made: maybe("b"), absent: maybe(""), both: [some, none] }
+    assert(json.encode(doc) == "{\"some\":\"a!\",\"none\":null,\"n\":5,\"made\":\"b!\",\"absent\":null,\"both\":[\"a!\",null]}")
+
+    // json.encode writes scalars and optionals the same way.
+    assert(json.encode(42) == "42")
+    assert(json.encode("q\"") == "\"q\\\"\"")
+    assert(json.encode(some) == "\"a!\"")
+    assert(json.encode(maybe("")) == "null")
+    let home: Point? = Point { x: 5, y: 6 }
+    assert(json.encode(json.of(home)) == "{\"x\":5,\"y\":6}")
+
+    // Optional fields decode null and absent keys as null, and values as values.
+    let m: Member = json.decode("{\"id\":1,\"email\":\"a@b\",\"verifiedAt\":\"2026-01-01\",\"age\":null,\"score\":2.5,\"admin\":false,\"home\":{\"x\":1,\"y\":2}}")
+    let at: string? = m.verifiedAt
+    assert(at != null && at == "2026-01-01")
+    let age: int? = m.age
+    assert(age == null)
+    let score: double? = m.score
+    assert(score != null && score == 2.5)
+    let admin: bool? = m.admin
+    assert(admin != null && !admin)
+    let visits: long? = m.visits
+    assert(visits == null)
+    let mh: Point? = m.home
+    assert(mh != null && mh.y == 2)
+    assert(json.encode(m) == "{\"id\":1,\"email\":\"a@b\",\"verifiedAt\":\"2026-01-01\",\"age\":null,\"score\":2.5,\"admin\":false,\"visits\":null,\"home\":{\"x\":1,\"y\":2}}")
+
+    // Through a json.Value, and checked: a present key of the wrong type is refused.
+    let again: Member = json.decode(json.of(m))
+    assert(json.encode(again) == json.encode(m))
+    let bad: Member? = json.decode("{\"id\":1,\"age\":\"old\"}")
+    assert(bad == null)
+    let fine: Member? = json.decode("{\"id\":1,\"age\":null}")
+    assert(fine != null)
+}

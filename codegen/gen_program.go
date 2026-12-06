@@ -708,8 +708,12 @@ func (g *Generator) Generate(program *ast.Program) string {
 		out.WriteString(g.closureTypes.String())
 		out.WriteString("\n")
 	}
+	// The generated helpers are declared ahead of every wrapper: a lambda that
+	// captures is a closure wrapper, and the first json.encode of a type can be
+	// in its body.
+	out.WriteString(g.enumAppenderProtos.String())
+	out.WriteString(g.jsonEncProtos.String())
 	if g.enumAppenderBodies.Len() > 0 {
-		out.WriteString(g.enumAppenderProtos.String())
 		out.WriteString(g.enumAppenderBodies.String())
 		out.WriteString("\n")
 	}
@@ -718,7 +722,6 @@ func (g *Generator) Generate(program *ast.Program) string {
 		out.WriteString("\n")
 	}
 	if g.jsonEncBodies.Len() > 0 {
-		out.WriteString(g.jsonEncProtos.String())
 		out.WriteString(g.jsonEncBodies.String())
 		out.WriteString("\n")
 	}

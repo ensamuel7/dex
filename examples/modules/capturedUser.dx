@@ -1,0 +1,12 @@
+struct CapturedUser {
+    id: long
+    name: string
+}
+
+fn find(id: long): CapturedUser? {
+    if (id == 0) {
+        return null
+    }
+
+    return CapturedUser { id: id, name: "user" + id }
+}

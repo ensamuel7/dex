@@ -1,0 +1,231 @@
+import "json"
+import "modules/capturedUser" as "CapturedUser"
+
+// A closure or a spawn block that names an optional narrowed by an earlier null
+// check captures the narrowed value, not the C local the check bound.
+struct Token {
+    userId: long
+    label: string
+}
+
+struct Plain {
+    n: int
+}
+
+struct Row {
+    s: string
+}
+
+enum Shade {
+    Light
+    Dark
+}
+
+struct Painted {
+    shade: Shade
+}
+
+fn findToken(id: long): Token? {
+    if (id == 0) {
+        return null
+    }
+
+    return Token { userId: id, label: "tok" + id }
+}
+
+fn maybeName(on: bool): string? {
+    if (on) {
+        return "name" + 1
+    }
+
+    return null
+}
+
+fn maybeTags(on: bool): string[]? {
+    if (on) {
+        return ["a" + 1, "b"]
+    }
+
+    return null
+}
+
+fn maybeCount(on: bool): int? {
+    if (on) {
+        return 5
+    }
+
+    return null
+}
+
+fn run(work: fn(): string): string {
+    return work()
+}
+
+fn earlyStruct(): fn(): string {
+    let t: Token? = findToken(7)
+    if (t == null) {
+        return fn(): string {
+            return "none"
+        }
+    }
+
+    return fn(): string {
+        return "user " + t.userId + " " + t.label
+    }
+}
+
+fn earlyString(): fn(): string {
+    let s: string? = maybeName(true)
+    if (s == null) {
+        return fn(): string {
+            return ""
+        }
+    }
+
+    return fn(): string {
+        return s + ":" + s.len()
+    }
+}
+
+fn blockArray(): fn(): string {
+    let tags: string[]? = maybeTags(true)
+    if (tags != null) {
+        return fn(): string {
+            return tags[0] + tags.len()
+        }
+    }
+
+    return fn(): string {
+        return ""
+    }
+}
+
+fn blockValue(): fn(): int {
+    let c: int? = maybeCount(true)
+    if (c != null) {
+        return fn(): int {
+            return c * 2
+        }
+    }
+
+    return fn(): int {
+        return 0
+    }
+}
+
+fn nested(): fn(): string {
+    let t: Token? = findToken(9)
+    if (t == null) {
+        return fn(): string {
+            return ""
+        }
+    }
+
+    let outer = fn(): fn(): string {
+        return fn(): string {
+            return t.label
+        }
+    }
+
+    return outer()
+}
+
+fn narrowedInside(): fn(): string {
+    return fn(): string {
+        let s: string? = maybeName(true)
+        if (s == null) {
+            return ""
+        }
+
+        let inner = fn(): string {
+            return s + "!"
+        }
+
+        return inner()
+    }
+}
+
+fn spawned(): string {
+    let t: Token? = findToken(4)
+    let s: string? = maybeName(true)
+    if (t == null || s == null) {
+        return ""
+    }
+
+    let task = spawn {
+        send(t.label + s)
+    }
+
+    return receive(task)
+}
+
+fn spawnedBlock(): int {
+    let tags: string[]? = maybeTags(true)
+    if (tags != null) {
+        let task = spawn {
+            send(tags.len())
+        }
+
+        return receive(task)
+    }
+
+    return 0
+}
+
+fn encodedInLambda(id: long): string {
+    return run(fn(): string {
+        let u: CapturedUser? = CapturedUser.find(id)
+        if (u == null) {
+            return ""
+        }
+
+        return json.encode(u)
+    })
+}
+
+fn main(): void {
+    let f1 = earlyStruct()
+    assert(f1() == "user 7 tok7")
+    let f2 = earlyString()
+    assert(f2() == "name1:5")
+    let f3 = blockArray()
+    assert(f3() == "a12")
+    let f4 = blockValue()
+    assert(f4() == 10)
+    let f5 = nested()
+    assert(f5() == "tok9")
+    let f6 = narrowedInside()
+    assert(f6() == "name1!")
+    assert(spawned() == "tok4name1")
+    assert(spawnedBlock() == 2)
+
+    let t: Token? = findToken(3)
+    if (t != null) {
+        assert(run(fn(): string {
+            return t.label
+        }) == "tok3")
+    }
+
+    // The first json.encode of each of these types is inside a capturing lambda.
+    assert(encodedInLambda(3) == "{\"id\":3,\"name\":\"user3\"}")
+    assert(encodedInLambda(0) == "")
+    let n: int = 1
+    assert(run(fn(): string {
+        return json.encode(Plain { n: n })
+    }) == "{\"n\":1}")
+    assert(run(fn(): string {
+        let rows: Row[] = [Row { s: "x" + n }]
+        return json.encode(rows)
+    }) == "[{\"s\":\"x1\"}]")
+    assert(run(fn(): string {
+        let p: Plain? = Plain { n: n }
+        return json.encode(p)
+    }) == "{\"n\":1}")
+    assert(run(fn(): string {
+        return json.encode(Painted { shade: Shade.Dark }) + n
+    }).len() > 0)
+    assert(run(fn(): string {
+        let r: Row = json.decode("{\"s\":\"y\"}")
+        return r.s + n
+    }) == "y1")
+}

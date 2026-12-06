@@ -252,7 +252,7 @@ func (g *Generator) genLambdaExpr(out *strings.Builder, e *ast.LambdaExpr) {
 		out.WriteString(fmt.Sprintf("({ %s* %s = (%s*)dex_closure_env_alloc(sizeof(%s), %s); ",
 			envName, tmp, envName, envName, destroyName))
 		for _, cv := range captured {
-			out.WriteString(fmt.Sprintf("%s->%s = %s; ", tmp, cv.name, cv.name))
+			out.WriteString(fmt.Sprintf("%s->%s = %s; ", tmp, cv.name, cv.src))
 			var ret strings.Builder
 			g.emitRetainValue(&ret, "", tmp+"->"+cv.name, cv.typ)
 			out.WriteString(strings.ReplaceAll(ret.String(), "\n", " "))

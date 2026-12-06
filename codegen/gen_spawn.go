@@ -42,6 +42,7 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 		// they were released there, where they do not exist.
 		savedScopes := g.scopeStack
 		restoreHoist := g.isolateFrame()
+		restoreVars := g.bindCaptures(captured)
 		g.scopeStack = nil
 		g.pushScope()
 		var bodyBuf strings.Builder
@@ -50,6 +51,7 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 		}
 		g.popScope(&bodyBuf, "    ")
 		g.scopeStack = savedScopes
+		restoreVars()
 		restoreHoist()
 		sw.WriteString(bodyBuf.String())
 		// The context holds a reference to every capture (taken at the call
@@ -77,9 +79,9 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 		// strings shared with the frame that spawned the thread, which
 		// released them on its way out while the thread still read them.
 		for _, cv := range captured {
-			out.WriteString(fmt.Sprintf("_spawn_ctx->%s = %s; ", cv.name, cv.name))
+			out.WriteString(fmt.Sprintf("_spawn_ctx->%s = %s; ", cv.name, cv.src))
 			var ret strings.Builder
-			g.emitRetainValue(&ret, "", cv.name, cv.typ)
+			g.emitRetainValue(&ret, "", "_spawn_ctx->"+cv.name, cv.typ)
 			out.WriteString(strings.ReplaceAll(ret.String(), "\n", " "))
 		}
 		out.WriteString(fmt.Sprintf("dex_spawn_submit(%s, _spawn_ctx); ", wrapperName))
@@ -167,6 +169,22 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 type capturedVar struct {
 	name string
 	typ  ast.Type
+	src  string
+}
+
+// A narrowed optional is captured as its inner value, read from the C local
+// the null check bound. That local belongs to the enclosing function, so the
+// body, which runs in a function of its own, sees an ordinary non-optional
+// variable instead.
+func (g *Generator) captureOf(name string, typ ast.Type) capturedVar {
+	cv := capturedVar{name: name, typ: typ, src: name}
+	if inner, ok := g.narrowedTypes[name]; ok {
+		cv.typ = inner
+		if local, ok := g.narrowedVars[name]; ok {
+			cv.src = local
+		}
+	}
+	return cv
 }
 
 // findCapturedVars identifies variables referenced in spawn body that are defined in the outer scope.
@@ -184,7 +202,7 @@ func (g *Generator) findCapturedVars(body []ast.Stmt) []capturedVar {
 			continue
 		}
 		if typ, ok := g.varTypes[name]; ok {
-			result = append(result, capturedVar{name: name, typ: typ})
+			result = append(result, g.captureOf(name, typ))
 		}
 	}
 	return result
@@ -232,12 +250,49 @@ func (g *Generator) emitRetainMovedArg(out *strings.Builder, target string, arg 
 	out.WriteString(strings.ReplaceAll(ret.String(), "\n", " "))
 }
 
+// bindCaptures types each capture as the body sees it, which differs from the
+// enclosing frame for a narrowed optional.
+func (g *Generator) bindCaptures(captured []capturedVar) func() {
+	varTypes, strVars, arrVars, structVars := copyMap(g.varTypes), copyMap(g.strVars), copyMap(g.arrVars), copyMap(g.structVars)
+	for _, cv := range captured {
+		g.varTypes[cv.name] = cv.typ
+		delete(g.strVars, cv.name)
+		delete(g.arrVars, cv.name)
+		delete(g.structVars, cv.name)
+		if cv.typ == ast.TypeString {
+			g.strVars[cv.name] = true
+		}
+		if ast.IsArrayType(cv.typ) {
+			g.arrVars[cv.name] = cv.typ
+		}
+		if ast.IsStructType(cv.typ) {
+			g.structVars[cv.name] = cv.typ
+		}
+	}
+	return func() {
+		g.varTypes, g.strVars, g.arrVars, g.structVars = varTypes, strVars, arrVars, structVars
+	}
+}
+
+func copyMap[K comparable, V any](m map[K]V) map[K]V {
+	out := make(map[K]V, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// Narrowing is cleared too: the locals a null check bound are the enclosing
+// function's, and a captured name is rebound in the body's own frame.
 func (g *Generator) isolateFrame() func() {
+	narrowing := g.saveNarrowing()
+	g.narrowedVars, g.narrowedTypes = make(map[string]string), make(map[string]ast.Type)
 	prelude, temps, registered, mark := g.stmtPrelude, g.stmtTemps, g.stmtTempsRegistered, g.stmtTempMark
 	tryDepth, inLoop, loopDepth, loopTryDepth := g.tryDepth, g.isInLoop, g.loopDepth, g.loopTryDepth
 	g.stmtPrelude, g.stmtTemps, g.stmtTempsRegistered, g.stmtTempMark = nil, nil, false, ""
 	g.tryDepth, g.isInLoop, g.loopDepth, g.loopTryDepth = 0, false, 0, 0
 	return func() {
+		g.restoreNarrowing(narrowing)
 		g.stmtPrelude, g.stmtTemps, g.stmtTempsRegistered, g.stmtTempMark = prelude, temps, registered, mark
 		g.tryDepth, g.isInLoop, g.loopDepth, g.loopTryDepth = tryDepth, inLoop, loopDepth, loopTryDepth
 	}

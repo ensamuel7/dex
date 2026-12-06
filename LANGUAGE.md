@@ -5321,14 +5321,33 @@ What it decides:
 - **A method chain that does not fit breaks at its dots**, one `.method(..)`
   per line, one level in from the line its head is on. The head is everything
   before the first call that is chained onto another call, so `q.from("books")`
-  stays together. It takes at least two such links, and a chain that fits stays
-  on one line:
+  stays together. It takes at least two such links:
 
   ```dex
   let byAuthor: q.Query = q.from("books")
       .columns(["title"])
       .where(q.col("author_name").eq(q.param("who")))
       .build(LITE)
+  ```
+- **A chain of three or more calls is broken even when it fits**, when it is
+  the whole value of its statement and a call after the head takes arguments.
+  The head counts as a call when it ends in one (`query.table("t")`,
+  `build()`), a property such as `.len` does not, and "the whole value" is the
+  statement itself or what follows its `=` or `return`. So the first two statements
+  below break and the rest stay on one line: two calls, a chain inside an
+  argument list, behind a `!`, and modifiers that take no arguments.
+
+  ```dex
+  query.table("role_user")
+      .where("user_id", userId)
+      .delete()
+  return Task.inTeam(teamId)
+      .where("title ilike", like)
+      .get()
+  let board: Board = Board.where("id", id).firstOrFail()
+  send(conn, DB.table("role_user").where("role_id", id).exists())
+  return !value.asString().trim().isEmpty()
+  table.foreignId("team_id").constrained().cascadeOnDelete()
   ```
 - **One blank line between declarations**, one after the import block, and at
   most one anywhere else. A comment directly above a declaration stays attached

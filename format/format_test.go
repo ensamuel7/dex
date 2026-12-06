@@ -624,6 +624,108 @@ func TestCommentInAChainIsReindented(t *testing.T) {
 	assertFormats(t, in, want)
 }
 
+// A chain of three or more calls is broken one call per line even when it
+// fits, whether written on one line or already broken.
+func TestThreeCallChainAlwaysBreaks(t *testing.T) {
+	want := `fn detach(userId: int, roleId: int, teamId: int): void {
+    query.table("role_user")
+        .where("user_id", userId)
+        .where("role_id", roleId)
+        .where("team_id", teamId)
+        .delete()
+    let found: Task[] = Task.inTeam(teamId)
+        .where("title ilike", pattern)
+        .get()
+    total = rows()
+        .where("done", true)
+        .count()
+    return build()
+        .limit(5)
+        .get()
+}
+`
+	oneLine := `fn detach(userId: int, roleId: int, teamId: int): void {
+    query.table("role_user").where("user_id", userId).where("role_id", roleId).where("team_id", teamId).delete()
+    let found: Task[] = Task.inTeam(teamId).where("title ilike", pattern).get()
+    total = rows().where("done", true).count()
+    return build().limit(5).get()
+}
+`
+	assertFormats(t, oneLine, want)
+	assertFormats(t, want, want)
+}
+
+// Two calls are not enough, and a property is not a call: neither the head
+// `self.rows` nor `.len` counts.
+func TestTwoCallChainStaysJoined(t *testing.T) {
+	src := `fn main(): void {
+    let board: Board = Board.where("id", id).firstOrFail()
+    let n: int = self.rows.where("done", true).get().len
+    str.fromInt(x).padStart(2, "0")
+}
+`
+	assertFormats(t, src, src)
+	broken := `fn main(): void {
+    let board: Board = Board.where("id", id)
+        .firstOrFail()
+    let n: int = self.rows.where("done", true)
+        .get().len
+    str.fromInt(x)
+        .padStart(2, "0")
+}
+`
+	assertFormats(t, broken, src)
+}
+
+// The exceptions: a chain that is not the whole value of its statement — an
+// argument, a struct literal's field, behind a `!` or an operator — and one
+// whose calls after the head take no arguments are laid out by width alone.
+func TestChainExceptionsStayJoined(t *testing.T) {
+	src := `fn main(): void {
+    table.foreignId("team_id").constrained().cascadeOnDelete()
+    let key: string = s.trim().toLower().upper()
+    send(conn, DB.table("role_user").where("role_id", id).exists())
+    let p: Page = Page { rows: notes().where("id", 1).orderBy("id").get(), total: 3 }
+    return !value.asString().trim().isEmpty()
+}
+
+fn f(): bool {
+    return rows().where("a", 1).count() == 0 && open
+}
+`
+	assertFormats(t, src, src)
+}
+
+// The chain's arguments are left alone even when they hold chains of their
+// own: only the statement's own chain is broken.
+func TestNestedChainOnlyOuterBreaks(t *testing.T) {
+	in := `fn main(): void {
+    let read: q.Select = q.from("cache").where(q.col("key").eq(q.text(key)).and(q.col("ttl").gt(now))).limit(1)
+}
+`
+	want := `fn main(): void {
+    let read: q.Select = q.from("cache")
+        .where(q.col("key").eq(q.text(key)).and(q.col("ttl").gt(now)))
+        .limit(1)
+}
+`
+	assertFormats(t, in, want)
+}
+
+// A statement whose chain carries a lambda with a body is laid out as before:
+// the body's own lines are what break it.
+func TestChainWithLambdaBodyIsUnchanged(t *testing.T) {
+	src := `fn main(): void {
+    let names: string = users.filter(fn(u: User): bool {
+        return u.active
+    }).map(fn(u: User): string {
+        return u.name
+    }).join(", ")
+}
+`
+	assertFormats(t, src, src)
+}
+
 // A commented-out import is still one of the group: no blank line splits it off.
 func TestCommentedImportStaysInTheGroup(t *testing.T) {
 	src := `import "savy/foundation/app"

@@ -219,6 +219,10 @@ func continuesBlock(k token.TokenKind) bool {
 // has already indented, so that the operands of one expression line up with
 // each other instead of stepping right once per nesting level.
 func (p *printer) segment(lo, hi, cont int) {
+	if links := p.chainLinks(lo, hi); p.alwaysBreaks(lo, hi, links) {
+		p.chain(lo, hi, links)
+		return
+	}
 	if p.cursor()+p.flatWidth(lo, hi)+p.reserve <= LineWidth {
 		p.flat(lo, hi)
 		return
@@ -463,6 +467,81 @@ func (p *printer) breaksAsChain(lo, hi int, links []int) bool {
 		}
 	}
 	return false
+}
+
+// alwaysBreaks reports whether a chain is broken one call per line even though
+// it fits. It must make MinChainCalls calls, counting a head that ends in a
+// call; it must be the whole value of a statement — the statement itself, or
+// what follows its `=` or `return` — so a chain inside an argument list, or
+// behind a `!` or an operator, is left to fit; and some call after the head
+// must take arguments, so `table.foreignId("id").constrained().cascadeOnDelete()`
+// stays a line, as such a modifier list is read.
+func (p *printer) alwaysBreaks(lo, hi int, links []int) bool {
+	if len(links) == 0 || p.segStart[lo] != lo || p.calls(lo, links) < MinChainCalls || !p.linkTakesArgs(links) {
+		return false
+	}
+	// A segment that opens or continues a lambda's body holds only part of
+	// its statement, and breaking that part leaves the body at the wrong indent.
+	if isCloser(p.it[lo].kind) || (p.it[hi-1].kind == token.TokenLBrace && p.block[hi-1]) {
+		return false
+	}
+	start := lo
+	depth := 0
+	for k := lo; k < links[0]; k++ {
+		switch {
+		case isOpener(p.it[k].kind):
+			depth++
+		case isCloser(p.it[k].kind):
+			depth--
+		case depth == 0 && (p.opPrecedence(k) == 1 || p.it[k].kind == token.TokenReturn):
+			start = k + 1
+		}
+	}
+	if isPrefixOperator(p, start) {
+		return false
+	}
+	depth = 0
+	for k := start; k < hi; k++ {
+		switch {
+		case isOpener(p.it[k].kind):
+			depth++
+		case isCloser(p.it[k].kind):
+			depth--
+		case depth == 0 && p.opPrecedence(k) > 0:
+			return false
+		}
+	}
+	return true
+}
+
+func (p *printer) linkTakesArgs(links []int) bool {
+	for _, start := range links {
+		k := start
+		for p.it[k].kind != token.TokenDot {
+			k++
+		}
+		if p.it[k+3].kind != token.TokenRParen {
+			return true
+		}
+	}
+	return false
+}
+
+// calls counts the calls in a chain: one per link, and one more when the head
+// itself ends in a call, as `query.table("t")` and `build()` do and `self.rows`
+// does not.
+func (p *printer) calls(lo int, links []int) int {
+	n := len(links)
+	j := links[0] - 1
+	for j > lo && p.it[j].kind == token.TokenComment {
+		j--
+	}
+	if p.it[j].kind == token.TokenRParen {
+		if open := p.match[j]; open > lo && p.callsOrIndexes(open-1) {
+			n++
+		}
+	}
+	return n
 }
 
 // chain lays out a method chain that does not fit: the head stays where it is,

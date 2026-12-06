@@ -39,6 +39,10 @@ const (
 	// waits for three; builder chains here are commonly two or three links,
 	// and two already read better one per line than opened at a bracket.
 	MinChainLinks = 2
+
+	// MinChainCalls is how many calls make a chain that is broken one call
+	// per line even when it fits on one.
+	MinChainCalls = 3
 )
 
 // Source formats one file's worth of DexLang source. The returned text ends in

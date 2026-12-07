@@ -358,7 +358,7 @@ static int _dex_dispose_park(DexDisposeState* st, DexObjHeader* obj) {
 // Destroys what deep disposals parked, each from depth one. Only an outermost
 // disposal that something was parked under gets here, so it is kept out of line
 // and off the hot path: an extra test there cost more than the counting itself.
-__attribute__((noinline, cold)) static void _dex_dispose_drain(DexDisposeState* st) {
+static __attribute__((noinline, cold)) void _dex_dispose_drain(DexDisposeState* st) {
     while (st->n > 0) {
         DexObjHeader* obj = st->parked[--st->n];
         st->depth = 1;
@@ -379,7 +379,7 @@ __attribute__((noinline, cold)) static void _dex_dispose_drain(DexDisposeState* 
 // Out of line on purpose. Inlined, it put the depth bookkeeping into each of the
 // hundreds of places dex_release is inlined, and an allocation-heavy loop ran 7%
 // more instructions. Out of line it is one call per object with a destroy hook.
-__attribute__((noinline)) static void _dex_dispose(DexObjHeader* obj) {
+static __attribute__((noinline)) void _dex_dispose(DexObjHeader* obj) {
     if (!obj->destroy) {
         dex_pf_on_free(obj);
         dex_mc_on_free(obj);

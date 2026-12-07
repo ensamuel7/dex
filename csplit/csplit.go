@@ -271,7 +271,7 @@ func classify(it *item) error {
 	it.staticEnd = -1
 	code := textAfterComments(it.text)
 	off := len(it.text) - len(code)
-	toks := words(code)
+	toks := specifierWords(code)
 	if len(toks) == 0 || code[0] == '#' {
 		it.kind = kindOther
 		return nil
@@ -495,6 +495,26 @@ func words(s string) []word {
 	return out
 }
 
+// specifierWords is words without any __attribute__((...)), whose arguments
+// would otherwise end the leading specifiers before a static that follows them.
+func specifierWords(s string) []word {
+	var out []word
+	skipTo := -1
+	for _, w := range words(s) {
+		if w.end <= skipTo {
+			continue
+		}
+		if w.s == "__attribute__" || w.s == "__attribute" {
+			if i := strings.IndexByte(s[w.end:], '('); i >= 0 && strings.TrimSpace(s[w.end:w.end+i]) == "" {
+				skipTo = matchParen(s, w.end+i)
+			}
+			continue
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
 func isIdent(c byte) bool {
 	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
@@ -599,12 +619,12 @@ func dropStatic(text string, end int) string {
 func dropInline(text string) string {
 	code := textAfterComments(text)
 	off := len(text) - len(code)
-	for _, w := range words(code) {
+	for _, w := range specifierWords(code) {
 		switch w.s {
 		case "inline", "__inline", "__inline__":
 			s := off + w.end - len(w.s)
 			return text[:s] + text[off+w.end:]
-		case "static", "extern", "const", "volatile", "_Thread_local", "__thread", "__attribute__":
+		case "static", "extern", "const", "volatile", "_Thread_local", "__thread":
 			continue
 		}
 		break

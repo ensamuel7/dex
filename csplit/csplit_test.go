@@ -52,6 +52,8 @@ static int helper(int x) {
 
 static void on_hook(int v) { hits += v; }
 
+__attribute__((noinline, cold)) static int attributed(int x) { return x + misses; }
+
 int user_fn(Box b) {
     return helper(b.n) + square(b.n) + get_int(TWICE(1));
 }
@@ -62,7 +64,7 @@ int user_other(struct Pair p) {
 
 int main(void) {
     hook = on_hook;
-    hook(5);
+    hook(attributed(5));
     Box b = {4};
     struct Pair p = {1, 2};
     depth++;
@@ -143,6 +145,9 @@ func TestSplitLinkage(t *testing.T) {
 		{second, "static inline int once", false},
 		// A macro instantiation is copied as written.
 		{second, "DEFINE_GETTER(int, int)", true},
+		// An attribute ahead of static does not hide it.
+		{first, "static int attributed", false},
+		{second, "static int attributed", false},
 		// The prototype loses static along with the definition.
 		{first, "static int helper(int x);", false},
 	} {

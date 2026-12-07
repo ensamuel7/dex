@@ -207,7 +207,7 @@ func (g *Generator) emitInterfaceBoxes(out *strings.Builder, program *ast.Progra
 		var fields strings.Builder
 		structType, ok := ast.LookupStructType(sd.Name)
 		if ok {
-			g.emitReleaseVar(&fields, "    ", "b->value", structType)
+			g.emitDestroyFields(&fields, "    ", "b->value", structType, structType)
 		}
 		if fields.Len() > 0 {
 			out.WriteString(fmt.Sprintf("static void dex_boxfree_%s(void* ptr) {\n", sd.Name))

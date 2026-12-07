@@ -7,9 +7,9 @@ typedef struct {
     char data[];
 } DexString;
 
-static void dex_string_destroy(void* ptr) {
-    (void)ptr; // data[] is part of the struct, freed with it
-}
+// A string holds nothing but its own bytes, so it has no destroy hook and a
+// release frees it without a call.
+#define dex_string_destroy NULL
 
 // A string literal is the same bytes at every evaluation, so it is emitted once
 // into the binary instead of being malloc'd and copied each time. The object is

@@ -31,6 +31,34 @@ struct Bag {
     inner: Bag[]
 }
 
+// An interface value is a box holding a struct, which can hold the next one.
+interface Expr {
+    fn eval(): int
+}
+
+struct Lit {
+    v: int
+
+    fn eval(): int {
+        return v
+    }
+}
+
+struct Add {
+    l: Expr
+    r: int
+
+    fn eval(): int {
+        return r
+    }
+}
+
+// A struct holding a closure that captures the previous struct.
+struct Holder {
+    f: fn(int): int
+    n: int
+}
+
 const DEEP: int = 200000
 
 fn list(n: int): int {
@@ -123,12 +151,43 @@ fn closures(n: int): int {
     return first(7)
 }
 
+fn exprs(n: int): int {
+    let e: Expr = Lit { v: 0 }
+    for (let i: int = 0; i < n; i++) {
+        e = Add { l: e, r: i }
+    }
+
+    return e.eval()
+}
+
+fn holders(n: int): int {
+    let h: Holder = Holder {
+        f: fn(x: int): int {
+            return x
+        },
+        n: 0
+    }
+
+    for (let i: int = 0; i < n; i++) {
+        let prev: Holder = h
+        h = Holder {
+            f: fn(x: int): int {
+                return prev.n + x
+            },
+            n: i
+        }
+    }
+
+    return h.n
+}
+
 fn all(n: int): int {
-    return list(n) + tree(n) + links(n) + bags(n) + closures(n / 10)
+    return list(n) + tree(n) + links(n) + bags(n) + closures(n / 10) + exprs(n) + holders(n)
 }
 
 fn main(): void {
-    assert(all(DEEP) == DEEP + 1 + 7 + 1 + 7)
+    let want: int = DEEP + 1 + 7 + 1 + 7 + 2 * (DEEP - 1)
+    assert(all(DEEP) == want)
 
     // A worker thread's stack is a fraction of the main thread's.
     let done = channel(int)
@@ -136,10 +195,10 @@ fn main(): void {
         send(done, all(DEEP))
     }
 
-    assert(receive(done) == DEEP + 1 + 7 + 1 + 7)
+    assert(receive(done) == want)
 
     // Short chains, which never reach the bound, still free as they did.
     for (let i: int = 0; i < 1000; i++) {
-        assert(all(50) == 50 + 1 + 3 + 1 + 7)
+        assert(all(50) == 50 + 1 + 3 + 1 + 7 + 98)
     }
 }

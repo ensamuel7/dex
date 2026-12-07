@@ -75,6 +75,7 @@ func (g *Generator) genPayloadEnumDef(out *strings.Builder, ed *ast.EnumDef) {
 	out.WriteString(fmt.Sprintf("static void dex_enum_%s_destroy(void* _ptr) {\n", name))
 	out.WriteString(fmt.Sprintf("    Dex_%s* _e = (Dex_%s*)_ptr;\n", name, name))
 	out.WriteString("    switch (_e->tag) {\n")
+	owner, _ := ast.LookupEnumType(name)
 	wrote := false
 	for i, v := range ed.Variants {
 		fields := ed.Payloads[i]
@@ -83,7 +84,7 @@ func (g *Generator) genPayloadEnumDef(out *strings.Builder, ed *ast.EnumDef) {
 			if !ast.NeedsRelease(ft) {
 				continue
 			}
-			g.emitReleaseVar(&rel, "            ", fmt.Sprintf("_e->u.v_%s.f%d", v, j), ft)
+			g.emitDestroyFields(&rel, "            ", fmt.Sprintf("_e->u.v_%s.f%d", v, j), ft, owner)
 		}
 		if rel.Len() == 0 {
 			continue

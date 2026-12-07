@@ -462,11 +462,11 @@ func (g *Generator) emitReleaseVar(out *strings.Builder, prefix, name string, ty
 		}
 		if ast.IsHeapType(inner) {
 			// Heap-type optional: guard with null check
-			out.WriteString(fmt.Sprintf("%sif (%s) { dex_release(%s); }\n", prefix, name, name))
+			out.WriteString(fmt.Sprintf("%sif (%s) { dex_release%s(%s); }\n", prefix, name, g.deepSuffix(typ), name))
 			return
 		}
 		if ast.IsStructType(inner) {
-			out.WriteString(fmt.Sprintf("%sdex_optbox_release(%s);\n", prefix, name))
+			out.WriteString(fmt.Sprintf("%sdex_optbox_release%s(%s);\n", prefix, g.deepSuffix(typ), name))
 			return
 		}
 		return
@@ -475,7 +475,7 @@ func (g *Generator) emitReleaseVar(out *strings.Builder, prefix, name string, ty
 	// reference it owns is the box in _obj, so the release goes through that
 	// field rather than through the value itself.
 	if ast.IsInterfaceType(typ) {
-		out.WriteString(fmt.Sprintf("%sdex_release(%s._obj);\n", prefix, name))
+		out.WriteString(fmt.Sprintf("%sdex_release%s(%s._obj);\n", prefix, g.deepSuffix(typ), name))
 		return
 	}
 	if ast.IsHeapType(typ) {
@@ -485,7 +485,7 @@ func (g *Generator) emitReleaseVar(out *strings.Builder, prefix, name string, ty
 		} else if ast.HasAnnotation(annots, ast.AnnotRegion) {
 			// Skip — arena handles it
 		} else {
-			out.WriteString(fmt.Sprintf("%sdex_release(%s);\n", prefix, name))
+			out.WriteString(fmt.Sprintf("%sdex_release%s(%s);\n", prefix, g.deepSuffix(typ), name))
 		}
 	} else if ast.IsStructType(typ) {
 		def := ast.GetStructDef(typ)
@@ -818,7 +818,7 @@ func (g *Generator) emitOptionalBoxes(out *strings.Builder, program *ast.Program
 			continue
 		}
 		var fields strings.Builder
-		g.emitReleaseVar(&fields, "    ", "(*v)", structType)
+		g.emitDestroyFields(&fields, "    ", "(*v)", structType, structType)
 		destroy := "NULL"
 		if fields.Len() > 0 {
 			destroy = "dex_optfree_" + sd.Name

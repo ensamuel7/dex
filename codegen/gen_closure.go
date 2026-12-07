@@ -141,7 +141,11 @@ func (g *Generator) methodValueEnvType(structType ast.Type) string {
 	if def != nil {
 		for _, f := range def.Fields {
 			if ast.IsHeapType(f.Type) {
-				g.closureWrappers.WriteString(fmt.Sprintf("    dex_release(_e->self.%s);\n", f.Name))
+				deep := ""
+				if g.releasesDeep(structType, f.Type) {
+					deep = "_deep"
+				}
+				g.closureWrappers.WriteString(fmt.Sprintf("    dex_release%s(_e->self.%s);\n", deep, f.Name))
 			}
 		}
 	}

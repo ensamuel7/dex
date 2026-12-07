@@ -155,7 +155,7 @@ func (g *Generator) genLambdaExpr(out *strings.Builder, e *ast.LambdaExpr) {
 		g.closureWrappers.WriteString(fmt.Sprintf("    %s* _e = (%s*)_p;\n    (void)_e;\n", envName, envName))
 		for _, cv := range captured {
 			var rel strings.Builder
-			g.emitReleaseVar(&rel, "    ", "_e->"+cv.name, cv.typ)
+			g.emitDestroyFields(&rel, "    ", "_e->"+cv.name, cv.typ, noOwner)
 			g.closureWrappers.WriteString(rel.String())
 		}
 		g.closureWrappers.WriteString("}\n")

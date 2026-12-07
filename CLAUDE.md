@@ -762,20 +762,31 @@ between `rc` and `destroy`, so the header is still 16 bytes on LP64.
 
 **Releasing is bounded in depth.** A destroy releases its children, which
 destroy theirs, so a million-node list freed by recursion overflowed a worker
-thread's stack. `dex_release` and `dex_owned_free` both go through `_dex_dispose`
-in `refcount.c`: it destroys inline up to `DEX_DISPOSE_DEPTH` nested destroys on
-the thread, parks anything reaching zero past that, and the outermost dispose
-drains the parked list before it returns, so everything is still freed before
-the release that started it returns. Three things hold it together:
+thread's stack. Only a type that can contain itself makes such a chain, so only
+its releases are bounded: in a destroy hook (`emitDestroyFields` in
+`codegen/deep_release.go`) a field whose type can lead back to the type being
+destroyed, or to a function or interface value, which can hold anything, is
+released with `dex_release_deep` instead of `dex_release`; so are a JSON value's
+children. `dex_release_deep` goes through `_dex_dispose` in `refcount.c`, which
+destroys inline up to `DEX_DISPOSE_DEPTH` nested deep releases on the thread,
+parks anything reaching zero past that, and drains the parked list in the
+outermost one, so everything is still freed before the release that started it
+returns. Every other release, and every string, costs what it did before.
 
-- **The parked list grows on the heap.** A parked node parks its children as the
-  drain destroys it, two for a node with a heap label, so a fixed list overflowed
-  at 200,000 `Link?` nodes. Only an allocation failure falls back to recursing.
-- **It stays out of line.** `_dex_dispose` is `noinline` and the drain `cold`;
-  inlined into every release site the bookkeeping cost 36% on an allocating loop.
-  What is left is about 3.5% more instructions on allocation-heavy code.
+- **The parked list grows on the heap.** A node with two deep fields parks both
+  at the bound, so no fixed list is enough. Only an allocation failure falls
+  back to recursing.
+- **A string has no destroy hook** (`dex_string_destroy` is `NULL`), so its
+  release is a free with no indirect call.
 - **A program with no threads uses a plain static** (`DEX_SINGLE_THREADED`),
   because a thread-local is a function call per access on macOS.
+
+Routing every release through the depth bookkeeping, as the first version did,
+cost 15 to 18% on an allocation-heavy loop and 9% on a string loop. Now a loop
+of strings or of structs holding strings and arrays runs 1 to 2% faster than it
+did before the bound (a string's release no longer makes an indirect call), and
+one that also builds and frees an eight-node enum list each iteration, eight
+deep releases, about 1% slower, with 5% more instructions.
 
 `examples/deepRelease_test.dx` frees deep chains of each kind, also in a `spawn`.
 

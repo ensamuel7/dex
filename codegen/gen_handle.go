@@ -33,8 +33,8 @@ func handleCloserName(module, name string) string {
 // pointer, and its return type is its own business — fclose returns int.
 //
 // It must not free the box. destroy releases the contents and the runtime frees
-// the object, which is the same contract dex_string_destroy and the interface
-// box's dex_boxfree_ follow.
+// the object, which is the same contract the interface box's dex_boxfree_
+// follows.
 func (g *Generator) emitHandleClosers(out *strings.Builder, program *ast.Program) {
 	for i := range program.Externals {
 		em := &program.Externals[i]

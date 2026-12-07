@@ -843,8 +843,8 @@ Releasing a recursive value does not recurse without bound. A list a million
 nodes long is freed when its last reference goes, on the main thread or in a
 `spawn`, without overflowing the stack: past a fixed depth of nested releases
 the runtime queues what is left and frees it in a loop before the outermost
-release returns. The same holds for a chain of `T?` structs, nested arrays and
-closures capturing closures.
+release returns. The same holds for a chain of `T?` structs, nested arrays,
+interface values and closures capturing closures.
 
 ### Restrictions
 

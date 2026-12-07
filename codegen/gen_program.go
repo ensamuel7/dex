@@ -468,9 +468,10 @@ func (g *Generator) Generate(program *ast.Program) string {
 			// and its heap-backed optionals alive — and the gate above counts
 			// those as heap fields, so a struct whose only releasable field was
 			// a nested one got an empty cleanup function.
+			owner, _ := ast.LookupStructType(sd.Name)
 			for _, f := range sd.Fields {
 				if ast.NeedsRelease(f.Type) {
-					g.emitReleaseVar(&out, "    ", "s->"+f.Name, f.Type)
+					g.emitDestroyFields(&out, "    ", "s->"+f.Name, f.Type, owner)
 				}
 			}
 			out.WriteString("}\n")

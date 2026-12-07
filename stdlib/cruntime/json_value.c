@@ -41,7 +41,7 @@ static void dex_jv_destroy(void* ptr) {
     DexJsonValue* v = (DexJsonValue*)ptr;
     if (v->str) dex_release(v->str);
     for (int i = 0; i < v->len; i++) {
-        if (v->items && v->items[i]) dex_release(v->items[i]);
+        if (v->items && v->items[i]) dex_release_deep(v->items[i]);
         if (v->keys && v->keys[i]) dex_release(v->keys[i]);
     }
     free(v->items);

@@ -176,6 +176,12 @@ type Generator struct {
 	enumAppenders      map[string]bool
 	enumAppenderProtos strings.Builder
 	enumAppenderBodies strings.Builder
+
+	// The type whose destroy hook is being emitted, while inDestroy; see
+	// emitDestroyFields.
+	destroyOwner ast.Type
+	inDestroy    bool
+	reach        map[ast.Type]*typeReach
 }
 
 func New() *Generator {

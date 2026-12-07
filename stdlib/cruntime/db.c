@@ -431,13 +431,58 @@ static int dex_db_pg_broken(PGconn* pg) {
 #endif
 
 static __thread char dex_db_sqlstate[6];
+static __thread char dex_db_errmsg[512];
+
+static void dex_db_note(const char* state, const char* message, const char* detail) {
+    if (!state) { dex_db_sqlstate[0] = '\0'; dex_db_errmsg[0] = '\0'; return; }
+    memcpy(dex_db_sqlstate, state, 5);
+    dex_db_sqlstate[5] = '\0';
+    snprintf(dex_db_errmsg, sizeof(dex_db_errmsg), "%s%s%s", message ? message : "",
+        detail && *detail ? "\n" : "", detail && *detail ? detail : "");
+    size_t n = strlen(dex_db_errmsg);
+    while (n > 0 && (dex_db_errmsg[n - 1] == '\n' || dex_db_errmsg[n - 1] == ' ')) dex_db_errmsg[--n] = '\0';
+}
 
 #ifdef DEX_HAS_POSTGRES
 static void dex_db_pg_note(PGresult* res, int ok) {
-    if (ok) { dex_db_sqlstate[0] = '\0'; return; }
+    if (ok) { dex_db_note(NULL, NULL, NULL); return; }
     const char* st = res ? PQresultErrorField(res, PG_DIAG_SQLSTATE) : NULL;
     if (!st || strlen(st) != 5) st = "08006";
-    memcpy(dex_db_sqlstate, st, 6);
+    const char* primary = res ? PQresultErrorField(res, PG_DIAG_MESSAGE_PRIMARY) : NULL;
+    const char* detail = res ? PQresultErrorField(res, PG_DIAG_MESSAGE_DETAIL) : NULL;
+    dex_db_note(st, primary ? primary : "connection lost", detail);
+}
+#endif
+
+// SQLite has no SQLSTATE, so its constraint failures are given the Postgres codes for the same thing; a caller checks
+// for a unique violation the same way on either database.
+static void dex_db_sqlite_note(sqlite3* db, int rc) {
+    if (rc == SQLITE_OK || rc == SQLITE_ROW || rc == SQLITE_DONE) { dex_db_note(NULL, NULL, NULL); return; }
+    int ext = db ? sqlite3_extended_errcode(db) : rc;
+    const char* st = "HY000";
+    switch (ext) {
+        case SQLITE_CONSTRAINT_UNIQUE: case SQLITE_CONSTRAINT_PRIMARYKEY: st = "23505"; break;
+        case SQLITE_CONSTRAINT_FOREIGNKEY: st = "23503"; break;
+        case SQLITE_CONSTRAINT_NOTNULL: st = "23502"; break;
+        case SQLITE_CONSTRAINT_CHECK: st = "23514"; break;
+        default:
+            if ((ext & 0xff) == SQLITE_BUSY || (ext & 0xff) == SQLITE_LOCKED) st = "55P03";
+            else if ((ext & 0xff) == SQLITE_CONSTRAINT) st = "23000";
+    }
+    dex_db_note(st, db ? sqlite3_errmsg(db) : "error", NULL);
+}
+
+#ifdef DEX_HAS_MYSQL
+// MySQL's own SQLSTATE puts every constraint under 23000, so the error number picks the specific code.
+static void dex_db_mysql_note(unsigned int no, const char* state, const char* message) {
+    if (no == 0) { dex_db_note(NULL, NULL, NULL); return; }
+    const char* st = state && strlen(state) == 5 ? state : "HY000";
+    if (no == 1062 || no == 1586) st = "23505";
+    else if (no == 1451 || no == 1452 || no == 1216 || no == 1217) st = "23503";
+    else if (no == 1048 || no == 1364) st = "23502";
+    else if (no == 3819) st = "23514";
+    else if (no == 2006 || no == 2013) st = "08006";
+    dex_db_note(st, message, NULL);
 }
 #endif
 
@@ -639,6 +684,10 @@ static PGresult* dex_db_pg_exec_cached(DexDbPool* pool, int entry, const char* s
 
 char* dex_db_error_code(void) {
     return dex_xstrdup(dex_db_sqlstate);
+}
+
+char* dex_db_error_message(void) {
+    return dex_xstrdup(dex_db_errmsg);
 }
 
 #ifdef DEX_HAS_MYSQL
@@ -862,6 +911,7 @@ int dex_db_exec(int conn, const char* sql) {
         char* err = NULL;
         int rc = sqlite3_exec(c->sqlite_conn, sql, NULL, NULL, &err);
         if (err) sqlite3_free(err);
+        dex_db_sqlite_note(c->sqlite_conn, rc);
         if (rc != SQLITE_OK) return -1;
         return sqlite3_changes(c->sqlite_conn);
 
@@ -900,7 +950,11 @@ int dex_db_exec(int conn, const char* sql) {
 
 #ifdef DEX_HAS_MYSQL
     } else if (c->driver == DEX_DB_DRIVER_MYSQL) {
-        if (mysql_query(c->mysql_conn, sql) != 0) return -1;
+        if (mysql_query(c->mysql_conn, sql) != 0) {
+            dex_db_mysql_note(mysql_errno(c->mysql_conn), mysql_sqlstate(c->mysql_conn), mysql_error(c->mysql_conn));
+            return -1;
+        }
+        dex_db_mysql_note(0, NULL, NULL);
         MYSQL_RES* res = mysql_store_result(c->mysql_conn);
         if (res) mysql_free_result(res);
         return (int)mysql_affected_rows(c->mysql_conn);
@@ -1010,6 +1064,7 @@ int dex_db_query(int conn, const char* sql) {
 #ifdef DEX_HAS_MYSQL
     } else if (c->driver == DEX_DB_DRIVER_MYSQL) {
         if (mysql_query(c->mysql_conn, sql) != 0) {
+            dex_db_mysql_note(mysql_errno(c->mysql_conn), mysql_sqlstate(c->mysql_conn), mysql_error(c->mysql_conn));
             pthread_mutex_lock(&dex_db_mutex);
             memset(&dex_db_results[slot], 0, sizeof(DexDbResult));
             pthread_mutex_unlock(&dex_db_mutex);
@@ -1068,6 +1123,7 @@ _Bool dex_db_next(int rows) {
     if (r->driver == DEX_DB_DRIVER_SQLITE) {
         if (r->sqlite_done) return 0;
         int rc = sqlite3_step(r->sqlite_stmt);
+        dex_db_sqlite_note(sqlite3_db_handle(r->sqlite_stmt), rc);
         if (rc == SQLITE_ROW) return 1;
         r->sqlite_done = 1;
         return 0;
@@ -1727,10 +1783,11 @@ static int dex_db_my_execute(DexDbStmt* s) {
     dex_my_bool update = 1;
     mysql_stmt_attr_set(stmt, STMT_ATTR_UPDATE_MAX_LENGTH, &update);
     if (mysql_stmt_execute(stmt)) {
-        fprintf(stderr, "db.step error: %s\n", mysql_stmt_error(stmt));
+        dex_db_mysql_note(mysql_stmt_errno(stmt), mysql_stmt_sqlstate(stmt), mysql_stmt_error(stmt));
         free(pb);
         return 0;
     }
+    dex_db_mysql_note(0, NULL, NULL);
     free(pb);
     s->my_affected = (long)mysql_stmt_affected_rows(stmt);
 
@@ -1963,6 +2020,7 @@ _Bool dex_db_step(int stmt_id) {
     if (s->driver == DEX_DB_DRIVER_SQLITE) {
         if (s->sqlite_done) return 0;
         int rc = sqlite3_step(s->sqlite_stmt);
+        dex_db_sqlite_note(sqlite3_db_handle(s->sqlite_stmt), rc);
         if (rc == SQLITE_ROW) return 1;
         s->sqlite_done = 1;
         return 0;

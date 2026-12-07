@@ -1,0 +1,39 @@
+import "db"
+
+fn main(): void {
+    let c: int = db.open("sqlite", ":memory:")
+    db.exec(c, "PRAGMA foreign_keys = ON")
+    db.exec(c, "CREATE TABLE teams (id INTEGER PRIMARY KEY)")
+    db.exec(
+        c,
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, team_id INTEGER REFERENCES teams (id))"
+    )
+    db.exec(c, "INSERT INTO teams (id) VALUES (1)")
+    assert(db.exec(c, "INSERT INTO users (email, team_id) VALUES ('a@b.c', 1)") == 1)
+    assert(db.errorCode() == "")
+    assert(db.errorMessage() == "")
+
+    assert(db.exec(c, "INSERT INTO users (email) VALUES ('a@b.c')") < 0)
+    assert(db.errorCode() == "23505")
+    assert(db.errorMessage().contains("users.email"))
+
+    let q: int = db.prepare(c, "INSERT INTO users (email, team_id) VALUES (?, ?)")
+    db.bindStr(q, 1, "x@y.z")
+    db.bindLong(q, 2, 9)
+    assert(!db.step(q))
+    assert(db.errorCode() == "23503")
+    db.finalize(q)
+
+    let n: int = db.prepare(c, "INSERT INTO users (email) VALUES (?)")
+    db.bindNull(n, 1)
+    assert(!db.step(n))
+    assert(db.errorCode() == "23502")
+    assert(db.errorMessage().contains("users.email"))
+    db.finalize(n)
+
+    let ok: int = db.prepare(c, "SELECT count(*) FROM users")
+    assert(db.step(ok))
+    assert(db.errorCode() == "")
+    db.finalize(ok)
+    db.close(c)
+}

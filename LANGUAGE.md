@@ -4263,10 +4263,14 @@ any other way, with `step`, `query` or `exec`, first waits for what is in
 flight. A connection's sends and their reads belong to one thread. `send` is
 Postgres only.
 
-`db.errorCode()` returns the SQLSTATE of the last Postgres statement the
-calling thread ran, or `""` when it succeeded, so a handler can tell a unique
-violation (`23505`) or a missing foreign key (`23503`) from any other failure.
-A failure that never reached the server reports `08006`.
+`db.errorCode()` returns the SQLSTATE of the last statement the calling thread
+ran, or `""` when it succeeded, so a handler can tell a unique violation
+(`23505`) or a missing foreign key (`23503`) from any other failure. SQLite and
+MySQL constraint failures report the same codes as Postgres: `23505` unique,
+`23503` foreign key, `23502` not null and `23514` check. A failure that never
+reached the server reports `08006`, and a locked SQLite database `55P03`.
+`db.errorMessage()` returns the database's own text for that failure; Postgres
+adds its detail on a second line, such as `Key (email)=(a@b.c) already exists.`
 
 ```dex
 db.reset(stInsertUser)

@@ -306,7 +306,13 @@ func init() {
 				Params:     []ast.Type{},
 				ReturnType: ast.TypeString,
 				CName:      "dex_db_error_code",
-				Doc:        "The SQLSTATE of the last Postgres statement this thread ran, or of the db.send result it last started reading, such as \"23505\" for a unique violation, or \"\" when it succeeded. A failure that never reached the server, such as a lost connection, reports \"08006\". Postgres only: SQLite and MySQL statements leave it unchanged.",
+				Doc:        "The SQLSTATE of the last statement this thread ran, or of the db.send result it last started reading, or \"\" when it succeeded. Constraint failures report the same code on every driver: \"23505\" unique, \"23503\" foreign key, \"23502\" not null, \"23514\" check. A failure that never reached the server, such as a lost connection, reports \"08006\", and a locked SQLite database \"55P03\".",
+			},
+			"errorMessage": {
+				Params:     []ast.Type{},
+				ReturnType: ast.TypeString,
+				CName:      "dex_db_error_message",
+				Doc:        "The database's message for the statement db.errorCode describes, or \"\" when it succeeded. Postgres adds its detail on a second line, such as \"Key (email)=(a@b.c) already exists.\"",
 			},
 			"notification": {
 				Params:     []ast.Type{ast.TypeInt, ast.TypeInt},

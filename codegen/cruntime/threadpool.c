@@ -23,6 +23,16 @@
  * the base size waits for work before exiting. */
 #define DEX_SPAWN_MAX_THREADS 256
 #define DEX_POOL_IDLE_EXIT_SEC 60
+/* About 20-50 microseconds of polling before an idle worker sleeps. */
+#define DEX_POOL_SPIN 2000
+
+static inline void dex_cpu_relax(void) {
+#if defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ __volatile__("yield");
+#endif
+}
 
 /* ── Worker thread pool ──────────────────────────────────────────── */
 
@@ -135,6 +145,16 @@ static void* dex_pool_elastic_worker(void* arg) {
     for (;;) {
         int timed_out = 0;
         pool->idle++;
+        /* Work tends to arrive in bursts (a request's relations, spawned a
+         * microsecond apart), so look for the next item briefly before parking:
+         * a parked worker costs the submitter a futex wake and a context switch. */
+        if (!pool->head && !pool->shutdown) {
+            pthread_mutex_unlock(&pool->mutex);
+            for (int spin = 0; spin < DEX_POOL_SPIN && !__atomic_load_n(&pool->head, __ATOMIC_RELAXED); spin++) {
+                dex_cpu_relax();
+            }
+            pthread_mutex_lock(&pool->mutex);
+        }
         while (!pool->head && !pool->shutdown && !timed_out) {
             if (extra) {
                 struct timeval now;

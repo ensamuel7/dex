@@ -131,3 +131,74 @@ func TestEmptyLiteralWithNothingToGoOn(t *testing.T) {
 		}
 	}
 }
+
+// A default names what it meant at the top level, so a local at the call that
+// shadows a name it reads is refused rather than silently read instead.
+func TestDefaultShadowedByACallersLocalIsRefused(t *testing.T) {
+	decls := `
+const WAIT: int = 30000
+
+fn wait(ms: int = WAIT, extra: int = WAIT + 1): int {
+    return ms + extra
+}
+`
+	for _, c := range []struct{ site, body string }{
+		{"a positional call", `let WAIT: int = -1
+    assert(wait() > 0)`},
+		{"a named call", `let WAIT: int = -1
+    assert(wait(ms: 1) > 0)`},
+		{"a nested block", `if (true) {
+        let WAIT: int = -1
+        assert(wait(1) > 0)
+    }`},
+	} {
+		err := checkGenericSource(t, decls+"\nfn main(): void {\n    "+c.body+"\n}\n")
+		if err == nil || !strings.Contains(err.Error(), "which a local here shadows") {
+			t.Errorf("%s: got %v, want the shadowing refused", c.site, err)
+		}
+	}
+}
+
+// What is not refused: a call that passes the argument, a shadow that has ended,
+// and a function the default calls, which a local of the same name does not
+// capture because the function is renamed instead.
+func TestDefaultNotShadowedIsAccepted(t *testing.T) {
+	for _, src := range []string{`
+const WAIT: int = 1
+
+fn wait(ms: int = WAIT): int {
+    return ms
+}
+
+fn main(): void {
+    if (true) {
+        let WAIT: int = -1
+        assert(wait(WAIT) == -1)
+    }
+
+    let xs: int[] = [1]
+    foreach (xs as WAIT) {
+        assert(wait(WAIT) == 1)
+    }
+
+    assert(wait() == 1)
+}
+`, `
+fn compute(): int {
+    return 1
+}
+
+fn f(n: int = compute()): int {
+    return n
+}
+
+fn main(): void {
+    let compute: int = 7
+    assert(f() == 1 && compute == 7)
+}
+`} {
+		if err := checkGenericSource(t, src); err != nil {
+			t.Error(err)
+		}
+	}
+}

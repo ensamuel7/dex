@@ -18,6 +18,7 @@ fn main(): void {
     foreach (it.tags as t) {
         seen++
     }
+
     assert(seen == 0)
 
     // Through an element, and appended to a string.

@@ -1,0 +1,27 @@
+// The same qualified payload variants as moduleEnumPayload_test.dx, through an
+// import renamed with `as`: the qualifier is the name this file chose, which the
+// parser resolves to the module before looking the enum up.
+
+import "modules/payloads" as "pl"
+
+fn describe(v: pl.Value): string {
+    switch (v) {
+        case pl.Value.Int(n): {
+            return "int ${n}"
+        }
+        case pl.Value.Text(s): {
+            return "text ${s}"
+        }
+        default: {
+            return "other"
+        }
+    }
+}
+
+fn main(): void {
+    let v: pl.Value = pl.Value.Int(7)
+    assert(describe(v) == "int 7")
+    assert(describe(pl.Value.Text("hi")) == "text hi")
+    assert(describe(pl.Value.Empty) == "other")
+    assert(pl.describe(pl.Value.Pair(v, pl.Value.Empty)) == "pair(int 7, empty)")
+}

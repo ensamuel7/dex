@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/ensamuel7/dex/ast"
 )
@@ -64,6 +65,67 @@ func sqliteFlags(src string) ([]string, error) {
 	return append(flags, abs, "-lm"), nil
 }
 
+var mysqlSkipped sync.Once
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// mysqlFlags turns mysql_config's --include and --libs into the flags that build
+// db.c's MySQL driver, or into none, with the reason, when they cannot.
+//
+// The header is found on disk rather than assumed. Homebrew's --include names
+// .../include/mysql, holding mysql.h, so its parent is what reaches it as
+// <mysql/mysql.h>; DBngin's and Oracle's name .../include, holding mysql.h
+// itself. Stripping a trailing /mysql suited the first and broke the second,
+// and since the probe runs for every program importing db, a SQLite-only
+// program stopped building on a machine that merely had MySQL on PATH. A flat
+// layout builds with -DDEX_MYSQL_FLAT_HEADER, and a layout with no mysql.h at
+// all leaves the driver out, so an optional driver never breaks the build:
+// db.open("mysql", ...) then fails at runtime as it does with no MySQL at all.
+//
+// Each library directory is also an rpath. A client library whose install name
+// is @rpath/libmysqlclient.dylib, as DBngin's is, links without one and then
+// fails to load at startup, in every program that imports db.
+func mysqlFlags(includeOut, libsOut string, exists func(string) bool) ([]string, string) {
+	var flags []string
+	header := ""
+	for _, f := range strings.Fields(includeOut) {
+		dir, ok := strings.CutPrefix(f, "-I")
+		if !ok || dir == "" {
+			continue
+		}
+		switch {
+		case exists(filepath.Join(dir, "mysql", "mysql.h")):
+			flags = append(flags, "-I"+dir)
+			header = "nested"
+		case filepath.Base(dir) == "mysql" && exists(filepath.Join(dir, "mysql.h")):
+			flags = append(flags, "-I"+filepath.Dir(dir))
+			header = "nested"
+		case exists(filepath.Join(dir, "mysql.h")):
+			flags = append(flags, "-I"+dir)
+			if header == "" {
+				header = "flat"
+			}
+		}
+	}
+	if header == "" {
+		return nil, "mysql_config is on PATH but no mysql.h is where it says (" +
+			strings.TrimSpace(includeOut) + "), so db is built without MySQL support"
+	}
+	flags = append(flags, "-DDEX_HAS_MYSQL")
+	if header == "flat" {
+		flags = append(flags, "-DDEX_MYSQL_FLAT_HEADER")
+	}
+	for _, f := range strings.Fields(libsOut) {
+		if dir, ok := strings.CutPrefix(f, "-L"); ok && dir != "" {
+			flags = append(flags, f, "-Wl,-rpath,"+dir)
+		}
+	}
+	return append(flags, "-lmysqlclient"), ""
+}
+
 func detectDbFlags() []string {
 	flags, err := sqliteFlags(os.Getenv("DEX_SQLITE"))
 	if err != nil {
@@ -83,27 +145,13 @@ func detectDbFlags() []string {
 	}
 
 	// Check for MySQL
-	// mysql_config --include returns e.g. -I/path/to/include/mysql
-	// but db.c uses #include <mysql/mysql.h>, so we need the parent directory
 	if incOut, err := exec.Command("mysql_config", "--include").Output(); err == nil {
-		inc := strings.TrimSpace(string(incOut))
-		// Convert -I/path/include/mysql to -I/path/include
-		for _, f := range strings.Fields(inc) {
-			if strings.HasPrefix(f, "-I") && strings.HasSuffix(f, "/mysql") {
-				f = f[:len(f)-len("/mysql")]
-			}
-			flags = append(flags, f)
+		libOut, _ := exec.Command("mysql_config", "--libs").Output()
+		mysql, skipped := mysqlFlags(string(incOut), string(libOut), fileExists)
+		if skipped != "" {
+			mysqlSkipped.Do(func() { fmt.Fprintln(os.Stderr, "note: "+skipped) })
 		}
-		flags = append(flags, "-DDEX_HAS_MYSQL")
-		// Extract only -L flags from mysql_config --libs, add -lmysqlclient
-		if libOut, libErr := exec.Command("mysql_config", "--libs").Output(); libErr == nil {
-			for _, f := range strings.Fields(strings.TrimSpace(string(libOut))) {
-				if strings.HasPrefix(f, "-L") {
-					flags = append(flags, f)
-				}
-			}
-		}
-		flags = append(flags, "-lmysqlclient")
+		flags = append(flags, mysql...)
 	}
 
 	// Check for MongoDB (mongoc)

@@ -126,6 +126,18 @@ func (p *Parser) parseUnary() (ast.Expr, error) {
 	return p.parsePrimary()
 }
 
+// moduleEnum resolves module.Enum to the enum's registered name. An enum
+// declared in a module registers under it, so the module segment is what tells
+// two modules' `Kind` apart; a stdlib module's enums are registered bare and are
+// accepted either way.
+func (p *Parser) moduleEnum(module, enum string) (string, bool) {
+	name := ast.QualifiedStructName(p.moduleIdentity(module), enum)
+	if !p.enumNames[name] {
+		name = enum
+	}
+	return name, p.enumNames[name]
+}
+
 // parsePostfix consumes trailing index, field-access and method-call operators
 // after a base expression, so chains like a.b[i], arr[i].field, m[i][j].x,
 // sb.toString().len() and a fluent q.where(..).limit(..) parse fully instead of
@@ -472,6 +484,16 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 				if err != nil {
 					return nil, err
 				}
+				// module.Enum.Variant(...) constructs a payload variant. Taken as
+				// a method call on the chain, it named a module 'v.Value' that
+				// does not exist, so the enum check below handles it instead, as
+				// it already does for a variant with no payload.
+				if len(members) == 1 && p.check(token.TokenLParen) {
+					if _, isEnum := p.moduleEnum(name, members[0]); isEnum {
+						members = append(members, nextMember)
+						break
+					}
+				}
 				if p.check(token.TokenLParen) {
 					// This is a method call on the chain: qualifiedName.nextMember(...)
 					p.advance() // consume '('
@@ -502,11 +524,7 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 			// members is the only shape this can take; a longer chain is a
 			// field access.
 			if len(members) == 2 {
-				enumName := ast.QualifiedStructName(p.moduleIdentity(name), members[0])
-				if !p.enumNames[enumName] {
-					enumName = members[0]
-				}
-				if p.enumNames[enumName] {
+				if enumName, isEnum := p.moduleEnum(name, members[0]); isEnum {
 					enumType, _ := ast.LookupEnumType(enumName)
 					if args, ok, err := p.parseEnumCtorArgs(); err != nil {
 						return nil, err

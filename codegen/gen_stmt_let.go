@@ -10,6 +10,23 @@ import (
 // genLetStmt emits a variable declaration. Most of the length is the special
 // cases: literals that take their type from the declaration, and the several
 // container kinds that are built rather than assigned.
+// registerContainerReceiver records a variable that holds an array or a struct,
+// which is how a method call on it is dispatched. An optional one is recorded
+// under its inner type, which is what it is once a null check narrows it. Only a
+// `let` did that, so `xs.len()` on a narrowed `int[]?` parameter, lambda
+// parameter or capture compiled to a call to a C function named `len`.
+func (g *Generator) registerContainerReceiver(name string, typ ast.Type) {
+	if ast.IsOptionalType(typ) {
+		typ = ast.OptionalInnerType(typ)
+	}
+	if ast.IsArrayType(typ) {
+		g.arrVars[name] = typ
+	}
+	if ast.IsStructType(typ) {
+		g.structVars[name] = typ
+	}
+}
+
 func (g *Generator) genLetStmt(out *strings.Builder, s *ast.LetStmt, prefix string, indent int) {
 	// Expand multi-declaration into individual let statements
 	if len(s.Names) > 0 {
@@ -29,23 +46,7 @@ func (g *Generator) genLetStmt(out *strings.Builder, s *ast.LetStmt, prefix stri
 	if s.Type == ast.TypeString {
 		g.strVars[s.Name] = true
 	}
-	if ast.IsArrayType(s.Type) {
-		g.arrVars[s.Name] = s.Type
-	}
-	if ast.IsStructType(s.Type) {
-		g.structVars[s.Name] = s.Type
-	}
-	// An optional container resolves to its inner type once narrowed, so
-	// register it under the inner type for method dispatch.
-	if ast.IsOptionalType(s.Type) {
-		inner := ast.OptionalInnerType(s.Type)
-		if ast.IsArrayType(inner) {
-			g.arrVars[s.Name] = inner
-		}
-		if ast.IsStructType(inner) {
-			g.structVars[s.Name] = inner
-		}
-	}
+	g.registerContainerReceiver(s.Name, s.Type)
 	if ast.IsMapType(s.Type) {
 		g.mapVars[s.Name] = s.Type
 	}

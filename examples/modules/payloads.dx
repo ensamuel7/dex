@@ -1,0 +1,31 @@
+// Payload enums that examples/moduleEnumPayload_test.dx builds and matches from
+// outside, by their qualified name.
+
+enum Value {
+    Int(long)
+    Text(string)
+    Pair(Value, Value)
+    Empty
+}
+
+enum Shape {
+    Circle(double)
+    Rect(double, double)
+}
+
+fn describe(v: Value): string {
+    switch (v) {
+        case Value.Int(n): {
+            return "int " + n
+        }
+        case Value.Text(s): {
+            return "text " + s
+        }
+        case Value.Pair(a, b): {
+            return "pair(" + describe(a) + ", " + describe(b) + ")"
+        }
+        default: {
+            return "empty"
+        }
+    }
+}

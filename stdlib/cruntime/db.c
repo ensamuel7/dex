@@ -12,7 +12,13 @@
 #include <errno.h>
 #endif
 #ifdef DEX_HAS_MYSQL
+// db.go finds the header on disk: nested under mysql/ for Homebrew, flat in the
+// include directory for DBngin's and Oracle's builds.
+#ifdef DEX_MYSQL_FLAT_HEADER
+#include <mysql.h>
+#else
 #include <mysql/mysql.h>
+#endif
 #include <stdbool.h>
 #endif
 #ifdef DEX_HAS_MONGO

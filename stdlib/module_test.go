@@ -1,6 +1,7 @@
 package stdlib
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ensamuel7/dex/ast"
@@ -494,5 +495,35 @@ func TestExternalLocalHeaderIsFoundBesideItsModule(t *testing.T) {
 	}
 	if got := localHeader("/odd\"dir", "shim.h"); got != "shim.h" {
 		t.Errorf("a directory that cannot be quoted should fall back, got %q", got)
+	}
+}
+
+// The MySQL header is found where the install puts it, never assumed, and a
+// layout with no header leaves the driver out rather than breaking every
+// program that imports db.
+func TestMysqlFlagsFollowTheInstallLayout(t *testing.T) {
+	files := map[string]bool{
+		"/brew/include/mysql/mysql.h":   true, // Homebrew: --include names .../include/mysql
+		"/nested/include/mysql/mysql.h": true, // --include names the parent already
+		"/dbngin/include/mysql.h":       true, // DBngin and Oracle: mysql.h is flat
+	}
+	exists := func(p string) bool { return files[p] }
+	libs := "-L/opt/lib -lmysqlclient -lssl"
+	for _, c := range []struct {
+		name, include string
+		want          []string
+	}{
+		{"homebrew", "-I/brew/include/mysql", []string{"-I/brew/include", "-DDEX_HAS_MYSQL", "-L/opt/lib", "-Wl,-rpath,/opt/lib", "-lmysqlclient"}},
+		{"nested", "-I/nested/include", []string{"-I/nested/include", "-DDEX_HAS_MYSQL", "-L/opt/lib", "-Wl,-rpath,/opt/lib", "-lmysqlclient"}},
+		{"flat", "-I/dbngin/include", []string{"-I/dbngin/include", "-DDEX_HAS_MYSQL", "-DDEX_MYSQL_FLAT_HEADER", "-L/opt/lib", "-Wl,-rpath,/opt/lib", "-lmysqlclient"}},
+	} {
+		got, skipped := mysqlFlags(c.include, libs, exists)
+		if skipped != "" || strings.Join(got, " ") != strings.Join(c.want, " ") {
+			t.Errorf("%s: got %v (skipped %q), want %v", c.name, got, skipped, c.want)
+		}
+	}
+	got, skipped := mysqlFlags("-I/nowhere/include", libs, exists)
+	if got != nil || !strings.Contains(skipped, "without MySQL support") {
+		t.Errorf("no header: got %v, %q; want no flags and a reason", got, skipped)
 	}
 }

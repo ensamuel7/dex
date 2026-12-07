@@ -1,0 +1,145 @@
+// Freeing a long chain does not overflow the stack.
+//
+// Releasing the last reference to a node destroys it, which releases the next
+// node, which destroys that, and so on: one C frame per node. A million-node list
+// overflowed the main thread's stack and 10,000 to 20,000 nodes were enough on a
+// worker thread, where an HTTP handler runs, so a handler building a long list
+// crashed when the list was freed, far from the code that built it.
+//
+// Each shape below is a chain of a different kind of heap value. Each is built
+// and dropped on the main thread and on a worker, and the memory checker confirms
+// every node is still freed.
+//
+//   DEX_MEM_CHECK=1 DEX_MEM_LEAKS=error go run . run examples/deepRelease_test.dx
+
+enum List {
+    Nil
+    Cons(List, int)
+}
+
+enum Tree {
+    Leaf(int)
+    Node(Tree, Tree)
+}
+
+struct Link {
+    label: string
+    next: Link?
+}
+
+struct Bag {
+    inner: Bag[]
+}
+
+const DEEP: int = 200000
+
+fn list(n: int): int {
+    let l: List = List.Nil
+    for (let i: int = 0; i < n; i++) {
+        l = List.Cons(l, i)
+    }
+
+    // Walking it is a loop, so only freeing it was ever recursive.
+    let count: int = 0
+    let cur: List = l
+    let more: bool = true
+    while (more) {
+        switch (cur) {
+            case List.Cons(rest, v): {
+                count = count + 1
+                cur = rest
+            }
+            default: {
+                more = false
+            }
+        }
+    }
+
+    return count
+}
+
+// A tree that is deep down one side and bushy along it, so disposal both
+// recurses and branches.
+fn tree(n: int): int {
+    let t: Tree = Tree.Leaf(0)
+    for (let i: int = 0; i < n; i++) {
+        t = Tree.Node(t, Tree.Node(Tree.Leaf(i), Tree.Leaf(i)))
+    }
+
+    switch (t) {
+        case Tree.Node(l, r): {
+            return 1
+        }
+        default: {
+            return 0
+        }
+    }
+}
+
+// An optional struct is a refcounted box too, and a linked list of them chains
+// through the boxes' fields.
+fn links(n: int): int {
+    let head: Link? = null
+    for (let i: int = 0; i < n; i++) {
+        head = Link { label: "n" + i, next: head }
+    }
+
+    if (head != null) {
+        let h: Link = head
+        return h.label.len()
+    }
+
+    return 0
+}
+
+// Arrays nested in arrays chain through their elements.
+fn bags(n: int): int {
+    let b: Bag = Bag { inner: [] }
+    for (let i: int = 0; i < n; i++) {
+        b = Bag { inner: [b] }
+    }
+
+    return b.inner.len()
+}
+
+// A closure that captures the previous one chains through its environment.
+// Only freeing the chain is under test: calling through it would recurse once
+// per link, which is the program's own recursion and overflows a worker's stack
+// under TSan, so only the first closure is called.
+fn closures(n: int): int {
+    let first: fn(int): int = fn(x: int): int {
+        return x
+    }
+
+    let f: fn(int): int = first
+
+    for (let i: int = 0; i < n; i++) {
+        let prev: fn(int): int = f
+        f = fn(x: int): int {
+            return prev(x)
+        }
+    }
+
+    return first(7)
+}
+
+fn all(n: int): int {
+    return list(n) + tree(n) + links(n) + bags(n) + closures(n / 10)
+}
+
+fn main(): void {
+    assert(all(DEEP) == DEEP + 1 + 7 + 1 + 7)
+
+    // A worker thread's stack is a fraction of the main thread's.
+    let done = channel(int)
+    spawn {
+        send(done, all(DEEP))
+    }
+
+    assert(receive(done) == DEEP + 1 + 7 + 1 + 7)
+
+    // Short chains, which never reach the bound, still free as they did.
+    for (let i: int = 0; i < 1000; i++) {
+        assert(all(50) == 50 + 1 + 3 + 1 + 7)
+    }
+}

@@ -61,3 +61,33 @@ func TestChainedCallCarriesReceiver(t *testing.T) {
 		t.Errorf("inner call = %s.%s, want sb.toString", inner.Module, inner.Name)
 	}
 }
+
+// module.Enum.Variant(...) is a payload variant of a module's enum, not a method
+// called on a module named "module.Enum". A chain whose head is not a module's
+// enum is still a method call on it.
+func TestModuleEnumVariantWithAPayloadIsAConstructor(t *testing.T) {
+	src := `fn main(): void {
+    let v = pay.Value.Int(5)
+    let n: int = cfg.limits.max(3)
+}
+`
+	tokens, err := lexer.New(src).Tokenize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := New(tokens)
+	p.AddModuleType("pay", "Value", "enum")
+	prog, errs := p.Parse()
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	body := prog.Functions[0].Body
+	ctor, ok := body[0].(*ast.LetStmt).Value.(*ast.EnumCtorExpr)
+	if !ok || ctor.Variant != "Int" || len(ctor.Args) != 1 {
+		t.Errorf("pay.Value.Int(5) parsed as %#v", body[0].(*ast.LetStmt).Value)
+	}
+	call, ok := body[1].(*ast.LetStmt).Value.(*ast.CallExpr)
+	if !ok || call.Module != "cfg.limits" || call.Name != "max" {
+		t.Errorf("cfg.limits.max(3) parsed as %#v", body[1].(*ast.LetStmt).Value)
+	}
+}

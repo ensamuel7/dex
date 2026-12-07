@@ -1,0 +1,95 @@
+// A method on an optional container, once a null check has narrowed it. Only a
+// `let` recorded an optional array or struct by its inner type, which is what
+// method dispatch reads, so `xs.len()` on a narrowed `int[]?` parameter compiled
+// to a call to a C function named `len`, and the checker had accepted it.
+
+struct Counter {
+    n: int
+
+    fn twice(): int {
+        return self.n * 2
+    }
+}
+
+fn fromParam(xs: int[]?, names: string[]?, c: Counter?): int {
+    let total: int = 0
+    if (xs != null) {
+        xs.push(4)
+        total = total + xs.len() + xs.indexOf(4)
+        if (xs.contains(1)) {
+            total = total + 100
+        }
+    }
+
+    if (names != null) {
+        total = total + names.len()
+    }
+
+    if (c != null) {
+        total = total + c.twice()
+    }
+
+    return total
+}
+
+fn fromLocal(): int {
+    let xs: int[]? = [1, 2]
+    if (xs != null) {
+        return xs.len()
+    }
+
+    return -1
+}
+
+fn fromLambda(xs: int[]?): int {
+    let f: fn(int[]?): int = fn(ys: int[]?): int {
+        if (ys != null) {
+            return ys.len()
+        }
+
+        return -1
+    }
+
+    return f(xs)
+}
+
+fn fromCapture(xs: int[]?): int {
+    let f: fn(): int = fn(): int {
+        if (xs != null) {
+            return xs.len()
+        }
+
+        return -1
+    }
+
+    return f()
+}
+
+fn fromSpawn(xs: int[]?): int {
+    let done = channel(int)
+    spawn {
+        let n: int = -1
+        if (xs != null) {
+            n = xs.len()
+        }
+
+        send(done, n)
+    }
+
+    return receive(done)
+}
+
+fn main(): void {
+    let a: int[] = [1, 2, 3]
+    let names: string[] = ["x"]
+    let c: Counter = Counter { n: 5 }
+    // [1, 2, 3, 4]: 4 + index 3, + 100 for containing 1, + 1 name, + 10.
+    assert(fromParam(a, names, c) == 118)
+    assert(fromParam(null, null, null) == 0)
+    assert(fromLocal() == 2)
+    assert(fromLambda(a) == 4)
+    assert(fromLambda(null) == -1)
+    assert(fromCapture(a) == 4)
+    assert(fromSpawn(a) == 4)
+    assert(fromSpawn(null) == -1)
+}

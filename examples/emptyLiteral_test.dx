@@ -67,8 +67,7 @@ fn mapSize(m: map[string, string]): int {
 
 fn optional(xs: int[]?): int {
     if (xs != null) {
-        let held: int[] = xs
-        return held.len()
+        return xs.len()
     }
 
     return -1

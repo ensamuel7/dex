@@ -826,6 +826,10 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 			// Resolve dotted field access: self.database -> look up field type.
 			// Each segment after the first names a field of the type before it, so
 			// a chain of any depth resolves the same way.
+			// A path whose head is a value but which names a field that does not
+			// exist is reported as that, where it would otherwise fall through to
+			// "module 'self.vlas' is not imported".
+			var missingField error
 			if !isVar && strings.Contains(e.Module, ".") {
 				parts := strings.Split(e.Module, ".")
 				current, baseOk := c.resolve(parts[0])
@@ -854,6 +858,7 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 						}
 					}
 					if !found {
+						missingField = c.errAt(e.Pos, "struct '%s' has no field '%s'%s", ast.DisplayStructName(structDef.Name), fieldName, didYouMean(fieldName, fieldNames(structDef)))
 						baseOk = false
 						break
 					}
@@ -1025,6 +1030,9 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 
 			mod, ok := c.imports[e.Module]
 			if !ok {
+				if missingField != nil {
+					return 0, missingField
+				}
 				return 0, c.errAt(e.Pos, "module '%s' is not imported", e.ModuleShown())
 			}
 

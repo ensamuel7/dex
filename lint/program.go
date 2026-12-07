@@ -57,7 +57,11 @@ func (l *linter) idents() map[string]bool {
 // and modules in their bodies would otherwise read as unused.
 func (l *linter) genericIdents() map[string]bool {
 	names := map[string]bool{}
-	for _, decls := range [][]ast.GenericDecl{l.program.GenericFuncs, l.program.GenericStructs} {
+	all := [][]ast.GenericDecl{l.program.GenericFuncs, l.program.GenericStructs}
+	for _, sd := range l.program.Structs {
+		all = append(all, sd.GenericMethods)
+	}
+	for _, decls := range all {
 		for i := range decls {
 			for _, tok := range decls[i].Tokens {
 				if tok.Kind == int(token.TokenIdent) {

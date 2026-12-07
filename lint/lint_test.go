@@ -644,6 +644,27 @@ fn main(): void {
 `)
 }
 
+func TestPrivateFunctionCalledOnlyInAGenericMethodIsUsed(t *testing.T) {
+	assertRules(t, `
+private fn none(): int {
+    return 0
+}
+
+struct Box {
+    n: int
+
+    fn count<T>(sample: T): int {
+        return none()
+    }
+}
+
+fn main(): void {
+    let b = Box { n: 1 }
+    assert(b.n == 1)
+}
+`)
+}
+
 func TestUnusedImportBesideAGenericIsReported(t *testing.T) {
 	assertRules(t, `
 import "str"

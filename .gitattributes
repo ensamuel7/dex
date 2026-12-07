@@ -1,0 +1,2 @@
+# GitHub has no Dex grammar yet: its web editor borrows Rust colours, and .dx stays out of the language stats
+*.dx linguist-language=Rust linguist-detectable=false

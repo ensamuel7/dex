@@ -17,6 +17,7 @@
     "Programming Languages"
   ],
   "main": "./out/extension.js",
+  "browser": "./out/browser.js",
   "activationEvents": [],
   "contributes": {
     "languages": [

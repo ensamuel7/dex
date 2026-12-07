@@ -8,7 +8,8 @@
 // only ever lay the same tokens out differently, and Source proves it did
 // exactly that by re-lexing its own output and comparing the two streams before
 // returning (verify). A bug here is therefore a formatting bug, never a
-// deletion.
+// deletion. The one exception is a pair of parentheses around a function type
+// that groups nothing, which dropRedundantTypeParens removes before printing.
 //
 // Newlines are not significant to the DexLang grammar — the lexer discards them
 // without emitting a token — so every break this package makes or removes is
@@ -57,6 +58,7 @@ func Source(src, filename string) (string, error) {
 		return "", err
 	}
 
+	raw = dropRedundantTypeParens(raw)
 	out := newPrinter(collapse(raw)).run()
 
 	if err := verify(raw, out, filename); err != nil {

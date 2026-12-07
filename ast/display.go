@@ -43,10 +43,16 @@ func DisplayType(t Type) string {
 			return "&" + DisplayType(RefInnerType(t))
 		}
 		if IsOptionalType(t) {
-			return DisplayType(OptionalInnerType(t)) + "?"
+			return displayGrouped(OptionalInnerType(t)) + "?"
 		}
 		if IsStructArrayType(t) {
 			elemType := ElementType(t)
+			if IsFuncType(elemType) {
+				return displayGrouped(elemType) + "[]"
+			}
+			if IsTypeParamType(elemType) {
+				return TypeParamName(elemType) + "[]"
+			}
 			if IsEnumType(elemType) {
 				return DisplayStructName(EnumName(elemType)) + "[]"
 			}
@@ -86,6 +92,19 @@ func DisplayType(t Type) string {
 		if IsInterfaceType(t) {
 			return DisplayStructName(InterfaceName(t))
 		}
+		if IsTypeParamType(t) {
+			return TypeParamName(t)
+		}
 		return "unknown"
 	}
+}
+
+// displayGrouped names an array's element or an optional's inner type, grouping
+// a function type so the suffix stays on it: `(fn(): int)[]`, not a function
+// returning int[].
+func displayGrouped(t Type) string {
+	if IsFuncType(t) {
+		return "(" + DisplayType(t) + ")"
+	}
+	return DisplayType(t)
 }

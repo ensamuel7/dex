@@ -399,7 +399,7 @@ func (g *Generator) genExpr(out *strings.Builder, expr ast.Expr) {
 
 	case *ast.ChannelExpr:
 		ctyp := g.cType(e.ElemType)
-		out.WriteString(fmt.Sprintf("dex_chan_new(sizeof(%s), 64)", ctyp))
+		out.WriteString(fmt.Sprintf("dex_chan_new(sizeof(%s), 64, %s)", ctyp, g.chanElemCleanup(e.ElemType)))
 
 	case *ast.EnumAccessExpr:
 		// A payload enum's fieldless variant is still a box, so naming it is a
@@ -433,6 +433,10 @@ func (g *Generator) genExpr(out *strings.Builder, expr ast.Expr) {
 			elemType = ast.TaskReturnType(srcType)
 		} else {
 			elemType = ast.TypeInt
+		}
+		if e.Timeout != nil {
+			g.genTimedReceive(out, e, elemType)
+			break
 		}
 		if elemType == ast.TypeVoid {
 			// A task that returns nothing sends a placeholder when it finishes,
@@ -690,4 +694,25 @@ func (g *Generator) genArrayLitExpr(out *strings.Builder, e *ast.ArrayLitExpr) {
 	}
 	g.inlineUnwindDrop(out, mark)
 	out.WriteString(fmt.Sprintf("%s; })", tmp))
+}
+
+// genTimedReceive is receive(ch, ms): the received value, which the receive
+// minted, moves into the optional, and a timeout gives the optional's null.
+func (g *Generator) genTimedReceive(out *strings.Builder, e *ast.ReceiveExpr, elem ast.Type) {
+	opt := ast.OptionalTypeOf(elem)
+	val, res := g.nextTemp(), g.nextTemp()
+	out.WriteString(fmt.Sprintf("({ %s %s; %s %s; if (dex_chan_recv_for(", g.cType(elem), val, g.cType(opt), res))
+	g.genExpr(out, e.Source)
+	out.WriteString(fmt.Sprintf(", &%s, ", val))
+	g.genExpr(out, e.Timeout)
+	out.WriteString(")) { ")
+	switch {
+	case ast.IsStructType(elem):
+		out.WriteString(fmt.Sprintf("%s = %s(%s); } else { %s = NULL; }", res, optBoxName(ast.StructName(elem)), val, res))
+	case ast.IsValueType(elem):
+		out.WriteString(fmt.Sprintf("%s = (%s){ 1, %s }; } else { %s = (%s){ 0 }; }", res, g.cType(opt), val, res, g.cType(opt)))
+	default:
+		out.WriteString(fmt.Sprintf("%s = %s; } else { %s = NULL; }", res, val, res))
+	}
+	out.WriteString(fmt.Sprintf(" %s; })", res))
 }

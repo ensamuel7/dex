@@ -92,7 +92,7 @@ func (g *Generator) genLetStmt(out *strings.Builder, s *ast.LetStmt, prefix stri
 		// Already handled by varTypes above; ensure cType works
 	}
 	// Special case for receive expression: let val = receive(task)
-	if recvExpr, ok := s.Value.(*ast.ReceiveExpr); ok {
+	if recvExpr, ok := s.Value.(*ast.ReceiveExpr); ok && recvExpr.Timeout == nil {
 		ctyp := g.cType(s.Type)
 		out.WriteString(fmt.Sprintf("%s%s %s; dex_chan_recv(", prefix, ctyp, s.Name))
 		g.genExpr(out, recvExpr.Source)

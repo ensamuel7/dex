@@ -543,6 +543,9 @@ func collectReferencedVarsExpr(expr ast.Expr, used map[string]bool) {
 		}
 	case *ast.ReceiveExpr:
 		collectReferencedVarsExpr(e.Source, used)
+		if e.Timeout != nil {
+			collectReferencedVarsExpr(e.Timeout, used)
+		}
 	case *ast.StringInterpExpr:
 		for _, part := range e.Parts {
 			collectReferencedVarsExpr(part, used)

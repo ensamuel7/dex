@@ -279,3 +279,78 @@ func (pi parserInstantiator) InstantiateFunc(name string, args []ast.Type) (*ast
 	fn, structs, err := pi.Parser.InstantiateFunc(name, args)
 	return fn, structs, nil, err
 }
+
+// --- Arrays of functions ---
+
+// T is learned from an array literal of lambdas and function values, each of
+// which unifies fn(): Count against fn(): T.
+func TestGenericInferFromArrayOfLambdas(t *testing.T) {
+	mustCheckGeneric(t, `
+	struct Count {
+		n: int
+	}
+	fn all<T>(work: (fn(): T)[]): T[] {
+		let out: T[] = []
+		foreach (work as w) {
+			out.push(w())
+		}
+		return out
+	}
+	fn one(): Count {
+		return Count { n: 1 }
+	}
+	fn main(): void {
+		let base: int = 2
+		let counts: Count[] = all([one, fn(): Count { return Count { n: base } }])
+		let ints: int[] = all([fn(): int { return base }])
+		let ws: (fn(): string)[] = []
+		let strs: string[] = all(ws)
+	}`)
+}
+
+func TestGenericArrayOfLambdasMismatch(t *testing.T) {
+	mustFailGeneric(t, `
+	fn all<T>(work: (fn(): T)[]): T[] {
+		return []
+	}
+	fn main(): void {
+		let xs = all([fn(): int { return 1 }, fn(): string { return "a" }])
+	}`, "expected fn(): int, got fn(): string at index 1; every function in one array takes and returns the same types")
+}
+
+// The result type is checked against where it goes like any call's.
+func TestGenericArrayOfLambdasWrongTarget(t *testing.T) {
+	mustFailGeneric(t, `
+	fn all<T>(work: (fn(): T)[]): T[] {
+		return []
+	}
+	fn main(): void {
+		let xs: string[] = all([fn(): int { return 1 }])
+	}`, "int[]")
+}
+
+// An empty literal has no element to learn T from, and the message says what
+// to write instead.
+func TestGenericEmptyArrayOfFunctions(t *testing.T) {
+	mustFailGeneric(t, `
+	fn all<T>(work: (fn(): T)[]): T[] {
+		return []
+	}
+	fn main(): void {
+		let xs: int[] = all([])
+	}`, "cannot infer the type arguments of all() from argument 1, an empty array: declare it first, as `let xs: (fn(): T)[] = []`")
+}
+
+// A narrowed (fn(int): string)? is called like the function it holds.
+func TestOptionalFunctionNarrowedCall(t *testing.T) {
+	mustCheckGeneric(t, `
+	fn show(f: (fn(int): string)?, n: int): string {
+		if (f == null) {
+			return ""
+		}
+		return f(n)
+	}
+	fn main(): void {
+		let s: string = show(fn(n: int): string { return "x" }, 1)
+	}`)
+}

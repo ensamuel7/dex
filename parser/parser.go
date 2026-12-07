@@ -1144,6 +1144,23 @@ func (p *Parser) parseType() (ast.Type, error) {
 	case token.TokenMutex:
 		p.advance()
 		return ast.TypeMutex, nil
+	case token.TokenLParen:
+		// `(fn(): T)[]`: a function type's return type swallows a trailing []
+		// or ?, so grouping is the only way to put one on the function itself.
+		// Nothing else needs it, and allowing `(int)` would be a second
+		// spelling of int.
+		if p.pos+1 >= len(p.tokens) || (p.tokens[p.pos+1].Kind != token.TokenFn && p.tokens[p.pos+1].Kind != token.TokenFunction) {
+			return 0, p.errorf("parentheses in a type only group a function type, as (fn(): T)[]")
+		}
+		p.advance() // consume '('
+		inner, err := p.parseType()
+		if err != nil {
+			return 0, err
+		}
+		if err := p.expect(token.TokenRParen); err != nil {
+			return 0, p.errorf("expected ')' after the function type it groups")
+		}
+		base = inner
 	case token.TokenChan:
 		p.advance() // consume 'chan'
 		elemType, err := p.parseType()

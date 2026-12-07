@@ -51,6 +51,11 @@ func (g *Generator) scanType(t ast.Type) {
 	if ast.IsArrayType(t) {
 		g.usesArray = true
 		g.usesSafety = true
+		// An array of function values needs the closure runtime for its
+		// element cleanup even where no function type is written elsewhere.
+		if elem := ast.ElementType(t); ast.IsFuncType(elem) {
+			g.scanType(elem)
+		}
 	}
 	if ast.IsFuncType(t) {
 		g.funcTypedef(t) // register the typedef
@@ -318,6 +323,10 @@ func (g *Generator) scanExpr(expr ast.Expr) {
 	case *ast.ReceiveExpr:
 		g.usesConcurrency = true
 		g.scanExpr(e.Source)
+		if e.Timeout != nil {
+			g.scanExpr(e.Timeout)
+			g.scanType(g.typeOfExpr(e))
+		}
 	case *ast.NullLit:
 		// null literal — optional usage detected via type scanning
 	case *ast.EnumAccessExpr:

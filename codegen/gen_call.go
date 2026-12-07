@@ -953,6 +953,11 @@ func (g *Generator) genCallExpr(out *strings.Builder, e *ast.CallExpr) {
 			g.genClosureCall(out, e.Name, t, e.Args)
 			return
 		}
+		// A `(fn(): T)?` the checker has narrowed: the same pointer, non-null here.
+		if t, isVar := g.varTypes[e.Name]; isVar && ast.IsOptionalType(t) && ast.IsFuncType(ast.OptionalInnerType(t)) {
+			g.genClosureCall(out, e.Name, ast.OptionalInnerType(t), e.Args)
+			return
+		}
 	}
 
 	// User-defined function call

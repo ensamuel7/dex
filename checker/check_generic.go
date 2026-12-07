@@ -79,6 +79,8 @@ func (c *Checker) checkGenericMethodCall(e *ast.CallExpr, structType ast.Type, d
 			if err := c.typeEmptyLiteral(arg, decl.Params[i].Type); err != nil {
 				return 0, err
 			}
+		} else if err := c.refuseUntypedEmptyArray(display+"."+decl.Name, arg, decl.Params[i].Type, i); err != nil {
+			return 0, err
 		}
 		t, err := c.checkExpr(arg)
 		if err != nil {
@@ -177,6 +179,8 @@ func (c *Checker) checkGenericCall(e *ast.CallExpr) (ast.Type, error) {
 			if err := c.typeEmptyLiteral(arg, decl.Params[i].Type); err != nil {
 				return 0, err
 			}
+		} else if err := c.refuseUntypedEmptyArray(displayGeneric(decl), arg, decl.Params[i].Type, i); err != nil {
+			return 0, err
 		}
 		t, err := c.checkExpr(arg)
 		if err != nil {
@@ -224,6 +228,18 @@ func (c *Checker) checkGenericCall(e *ast.CallExpr) (ast.Type, error) {
 		}
 	}
 	return sig.ReturnType, nil
+}
+
+// refuseUntypedEmptyArray reports `[]` passed where a type parameter is to be
+// learned: an empty literal has no element to learn it from, and the generic
+// message about empty literals would not say what to write instead.
+func (c *Checker) refuseUntypedEmptyArray(callee string, arg ast.Expr, paramType ast.Type, idx int) error {
+	lit, ok := arg.(*ast.ArrayLitExpr)
+	if !ok || len(lit.Elems) > 0 || lit.Targeted || lit.ElemType != 0 {
+		return nil
+	}
+	return c.errAt(lit.Pos, "cannot infer the type arguments of %s() from argument %d, an empty array: declare it first, as `let xs: %s = []` with the type parameters written out, and pass that",
+		callee, idx+1, typeName(paramType))
 }
 
 // unifyTypeParam matches a parameter's declared type against the argument's,

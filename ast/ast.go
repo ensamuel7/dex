@@ -1109,6 +1109,10 @@ type LambdaExpr struct {
 	Params     []Param
 	ReturnType Type
 	Body       []Stmt
+	// InferReturn marks `fn(x: int) => x * 2`: Body is the one return of its
+	// expression, and the checker sets ReturnType to that expression's type
+	// (making the body a plain statement when the type is void).
+	InferReturn bool
 }
 
 func (e *LambdaExpr) exprNode() {}

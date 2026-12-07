@@ -343,7 +343,7 @@ func (p *printer) space(i int) bool {
 	}
 
 	// A slice's colon binds tight on both sides: `a[1:4]`, `a[:3]`, `a[3:]`.
-	if pk == token.TokenColon {
+	if pk == token.TokenColon && !p.endsSignature(i-2) {
 		if o := p.innermostOpener(i - 1); o >= 0 && p.it[o].kind == token.TokenLBracket {
 			return false
 		}
@@ -372,6 +372,21 @@ func (p *printer) space(i int) bool {
 	}
 
 	return true
+}
+
+// endsSignature reports whether the token at i closes a function's parameter
+// list, so a colon after it introduces a return type even inside brackets:
+// `[fn(): int { ... }]` is not a slice.
+func (p *printer) endsSignature(i int) bool {
+	if i < 1 || p.it[i].kind != token.TokenRParen {
+		return false
+	}
+	o := p.match[i]
+	if o < 1 {
+		return false
+	}
+	k := p.it[o-1].kind
+	return k == token.TokenFn || k == token.TokenFunction
 }
 
 // callsOrIndexes reports whether the token at i can be the thing a following

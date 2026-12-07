@@ -274,6 +274,9 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 			if err != nil {
 				return 0, err
 			}
+			if t != firstType && ast.IsFuncType(firstType) {
+				return 0, c.errAt(e.Pos, "array elements must be the same type: expected %s, got %s at index %d; every function in one array takes and returns the same types", typeName(firstType), typeName(t), i)
+			}
 			if t != firstType {
 				return 0, c.errAt(e.Pos, "array elements must be the same type: expected %s, got %s at index %d (annotate the target as json.Value for a mixed array)", typeName(firstType), typeName(t), i)
 			}
@@ -625,6 +628,14 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 			c.define(p.Name, p.Type)
 			paramTypes = append(paramTypes, p.Type)
 		}
+		if e.InferReturn {
+			err := c.inferLambdaReturn(e)
+			c.popScope()
+			if err != nil {
+				return 0, err
+			}
+			return ast.FuncTypeOf(paramTypes, e.ReturnType), nil
+		}
 		// Check body
 		for _, stmt := range e.Body {
 			if err := c.checkStmt(stmt, e.ReturnType); err != nil {
@@ -652,13 +663,19 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 		if err != nil {
 			return 0, err
 		}
-		if ast.IsChanType(srcType) {
-			return ast.ChanElemType(srcType), nil
+		var elem ast.Type
+		switch {
+		case ast.IsChanType(srcType):
+			elem = ast.ChanElemType(srcType)
+		case ast.IsTaskType(srcType):
+			elem = ast.TaskReturnType(srcType)
+		default:
+			return 0, c.errAt(e.Pos, "receive() requires a channel or task handle, got %s", typeName(srcType))
 		}
-		if ast.IsTaskType(srcType) {
-			return ast.TaskReturnType(srcType), nil
+		if e.Timeout == nil {
+			return elem, nil
 		}
-		return 0, c.errAt(e.Pos, "receive() requires a channel or task handle, got %s", typeName(srcType))
+		return c.checkTimedReceive(e, elem)
 
 	case *ast.CallExpr:
 		// Method call on an arbitrary receiver expression — parsed[0].asInt(),
@@ -1168,4 +1185,68 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 	default:
 		return 0, fmt.Errorf("unknown expression type")
 	}
+}
+
+// checkTimedReceive types receive(ch, timeoutMs): it gives the element as an
+// optional, null when nothing arrived in time, so the element must be one an
+// optional can hold.
+func (c *Checker) checkTimedReceive(e *ast.ReceiveExpr, elem ast.Type) (ast.Type, error) {
+	t, err := c.checkExpr(e.Timeout)
+	if err != nil {
+		return 0, err
+	}
+	if t != ast.TypeInt {
+		return 0, c.errAt(e.Pos, "receive()'s timeout is a number of milliseconds, an int, got %s", typeName(t))
+	}
+	if !timedReceiveElemSupported(elem) {
+		what := typeName(elem)
+		if elem == ast.TypeVoid {
+			what = "nothing (the task returns nothing)"
+		}
+		return 0, c.errAt(e.Pos, "receive() with a timeout gives T?, null when nothing arrives in time, and cannot give one for %s", what)
+	}
+	return ast.OptionalTypeOf(elem), nil
+}
+
+func timedReceiveElemSupported(t ast.Type) bool {
+	switch t {
+	case ast.TypeInt, ast.TypeBool, ast.TypeLong, ast.TypeDouble, ast.TypeChar:
+		return true
+	}
+	if ast.IsOptionalType(t) || ast.IsEnumType(t) || ast.IsInterfaceType(t) {
+		return false
+	}
+	return ast.IsStructType(t) || ast.IsHeapType(t)
+}
+
+// inferLambdaReturn checks `fn(...) => expr` in the scope holding its
+// parameters: the expression's type is the lambda's return type. A void
+// expression makes a void lambda, so its body becomes a statement. Once done the
+// lambda is an ordinary one, and checking it again checks it as such.
+func (c *Checker) inferLambdaReturn(e *ast.LambdaExpr) error {
+	ret := e.Body[0].(*ast.ReturnStmt)
+	if ident, ok := ret.Value.(*ast.Ident); ok {
+		annots := c.resolveAnnotations(ident.Name)
+		if ast.HasAnnotation(annots, ast.AnnotNoEscape) || ast.HasAnnotation(annots, ast.AnnotRegion) {
+			return c.errAt(ret.Pos, "cannot return #[noEscape] or #[region] variable '%s'", ident.Name)
+		}
+	}
+	outer := c.stmtCall
+	c.stmtCall = ret.Value
+	t, err := c.checkExpr(ret.Value)
+	c.stmtCall = outer
+	if err != nil {
+		return err
+	}
+	switch t {
+	case ast.TypeNull:
+		return c.errAt(ret.Pos, "cannot infer a lambda's return type from null: give it a block body with a return type, as fn(): T? { return null }")
+	case ast.TypeVoid, ast.TypeNever:
+		e.Body = []ast.Stmt{&ast.ExprStmt{Pos: ret.Pos, Expr: ret.Value}}
+		e.ReturnType = ast.TypeVoid
+	default:
+		e.ReturnType = t
+	}
+	e.InferReturn = false
+	return nil
 }

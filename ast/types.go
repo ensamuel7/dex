@@ -167,6 +167,9 @@ func (e *ChannelExpr) exprNode() {}
 type ReceiveExpr struct {
 	Pos    Pos
 	Source Expr
+	// Timeout, when given, makes the receive wait at most that many
+	// milliseconds and give T? rather than T: null when nothing arrived.
+	Timeout Expr
 }
 
 func (e *ReceiveExpr) exprNode() {}

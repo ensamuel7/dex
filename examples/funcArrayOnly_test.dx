@@ -1,0 +1,18 @@
+// The only function type in this program is an array's element, which is
+// enough to need the closure runtime.
+fn total(work: (fn(): int)[]): int {
+    let sum: int = 0
+    foreach (work as w) {
+        sum += w()
+    }
+
+    return sum
+}
+
+fn main(): void {
+    assert(total([fn(): int {
+        return 1
+    }, fn(): int {
+        return 2
+    }]) == 3)
+}

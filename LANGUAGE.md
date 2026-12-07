@@ -1727,6 +1727,23 @@ let addBase: fn(int): int = fn(x: int): int { return x + base }
 addBase(5)                             // 15
 ```
 
+A lambda whose body is one expression can be written with `=>`. Its parameters
+are still typed; its return type is the expression's type, and an expression of
+type `void` makes a void lambda:
+
+```dex
+let twice = fn(x: int) => x * 2                       // fn(int): int
+let counts: Count[] = conc.all([fn() => load(1), fn() => load(2)])
+let pending = conc.start(fn() => Analytics.totals(range))   // T from the lambda
+let record = fn(n: int) => hits.push(n)               // fn(int): void
+```
+
+It is the same function value as the block form, which stays the way to write a
+body of several statements or to name the return type; `fn(): int => 1` is an
+error. A lambda declares no `throws` in either form: an exception its body
+throws leaves through whoever calls it. A body of `null` has no type to infer,
+so it needs the block form, `fn(): T? { return null }`.
+
 A closure keeps whatever it captured alive, so it stays valid after the scope it
 was made in has gone:
 
@@ -1779,6 +1796,23 @@ let api: Api = Api { greeting: "hi" }
 http.route("GET", "/hello", api.hello)
 ```
 
+**A function type's return type takes a trailing `[]` or `?`**, so
+`fn(int): int[]` is a function returning `int[]`. Parentheses put the suffix on
+the function instead: `(fn(int): int)[]` is an array of functions and
+`(fn(int): string)?` a function that may be absent. They work in every type
+position, generic signatures included, and group only a function type, since
+nothing else needs it: `(int)[]` is an error. `dex format` drops them where they
+change nothing, so `(fn(): int)` is written `fn(): int`.
+
+```dex
+fn total(work: (fn(): int)[]): int { ... }
+
+let hook: (fn(int): string)? = null
+if (hook != null) {
+    hook(1)                            // narrowed, called like any function value
+}
+```
+
 **A struct field can hold a function.** A method is the same for every value of
 a struct; a field holding a function is chosen per value, like any other field,
 and can be replaced:
@@ -1798,7 +1832,7 @@ An array holds function values like any others, and a closure stays callable
 after the array lets it go:
 
 ```dex
-let steps: Step[] = [twice, adder(1), counter.bump]
+let steps: (fn(int): int)[] = [twice, adder(1), counter.bump]
 steps.push(fn(x: int): int { return x - 1 })
 foreach (steps as s) {
     v = s(v)
@@ -1830,8 +1864,6 @@ let stack: Middleware[] = [auth.check, throttle.limit]
 route("/users", users.index)          // users.index is a Handler
 ```
 
-A function type written out, `fn(int): int[]`, returns an `int[]`; an array of
-functions is written through an alias, `Step[]`, which is what aliases are for.
 `Handler?` and `Handler[]` work as on any type.
 
 An alias belongs to the module that declares it, as a struct does: another file
@@ -1900,6 +1932,25 @@ fn firstElem<T>(xs: T[]): T {
 let nums: int[] = [10, 20]
 firstElem(nums)    // T = int
 ```
+
+It descends into function types too, so an array of lambdas pins `T` through
+what each returns. Every element must have the same type, as in any array
+literal:
+
+```dex
+fn all<T>(work: (fn(): T)[]): T[] { ... }
+
+let counts: Count[] = conc.all([
+    fn(): Count { return slowCount(1) },
+    fn(): Count { return slowCount(2) }
+])                                           // T = Count
+let ws: (fn(): int)[] = []
+conc.all(ws)                                 // T = int, from the variable's type
+```
+
+An empty literal, `all([])`, has no element to learn `T` from and is an error
+that says so; declare the array with its type and pass that. Type arguments are
+never written at a call, so there is no `conc.all<Count>(...)`.
 
 A type parameter that appears in no parameter's type has nothing to be inferred
 from, and the compiler says so rather than guessing:
@@ -2426,6 +2477,24 @@ let val = receive(channel)   // receive from a channel
 
 On a task that returns nothing, `receive(task)` waits for it to finish and
 gives nothing back, so it is a statement: `let x = receive(task)` is an error.
+
+A second argument is a timeout in milliseconds. The receive then waits at most
+that long and gives `T?`: the value, or `null` when nothing arrived in time or
+the channel is closed and empty. A timeout of `0` takes only a value already
+waiting, so it is also how to poll:
+
+```dex
+let reply: string? = receive(task, 500)     // null after half a second
+if (reply == null) { ... }
+let next: int? = receive(jobs, 0)          // null unless one is queued now
+```
+
+The element must be one an optional can hold: a scalar, a string, an array, a
+struct or another heap type, not an enum, an interface or a `T?`. A task that
+returns nothing has no value to give, so it cannot be received with a timeout.
+A value that arrives after its receiver stopped waiting stays in the channel,
+and is released along with the channel; anything still in a channel when the
+last reference to it goes is released the same way.
 
 ### channel
 

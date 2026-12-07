@@ -325,10 +325,16 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 			if err != nil {
 				return nil, err
 			}
+			var timeout ast.Expr
+			if p.match(token.TokenComma) {
+				if timeout, err = p.parseExpr(0); err != nil {
+					return nil, err
+				}
+			}
 			if err := p.expect(token.TokenRParen); err != nil {
 				return nil, err
 			}
-			return &ast.ReceiveExpr{Pos: pos, Source: source}, nil
+			return &ast.ReceiveExpr{Pos: pos, Source: source, Timeout: timeout}, nil
 		}
 
 		// Check for channel(type)
@@ -892,12 +898,28 @@ func (p *Parser) parseLambdaExpr() (ast.Expr, error) {
 		return nil, err
 	}
 
+	// `fn(x: int) => x * 2`: the body is one expression and its type is the
+	// lambda's return type.
+	if p.check(token.TokenFatArrow) {
+		arrowPos := p.nodePos()
+		p.advance()
+		value, err := p.parseExpr(0)
+		if err != nil {
+			return nil, err
+		}
+		body := []ast.Stmt{&ast.ReturnStmt{Pos: arrowPos, Value: value}}
+		return &ast.LambdaExpr{Pos: pos, Params: params, Body: body, InferReturn: true}, nil
+	}
+
 	// Parse return type
 	retType := ast.TypeVoid
 	if p.match(token.TokenColon) {
 		retType, err = p.parseType()
 		if err != nil {
 			return nil, err
+		}
+		if p.check(token.TokenFatArrow) {
+			return nil, p.errorf("a lambda written with => takes its return type from its expression: drop the ': %s', or give it a block body", describeType(retType))
 		}
 	}
 

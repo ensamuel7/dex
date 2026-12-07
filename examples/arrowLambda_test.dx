@@ -1,0 +1,66 @@
+import "modules/workList/work"
+import "modules/pendingGen/conc"
+
+struct Count {
+    n: int
+    label: string
+}
+
+fn load(n: int): Count {
+    return Count { n: n, label: "row " + n }
+}
+
+fn apply(f: fn(int): int, x: int): int {
+    return f(x)
+}
+
+fn run(f: fn(): void): void {
+    f()
+}
+
+fn failing(): int throws Exception {
+    throw Exception("no rows")
+}
+
+fn main(): void {
+    // A parameter's type is written, the return type is the expression's.
+    let twice = fn(x: int) => x * 2
+    assert(twice(4) == 8)
+    assert(apply(fn(x: int) => x + 1, 1) == 2)
+
+    // Closures over locals, struct results, and generic inference through them.
+    let base: int = 3
+    let label: string = "x"
+    let counts: Count[] = work.all([fn() => load(1), fn() => load(base)])
+    assert(counts[1].label == "row 3")
+    let names: string[] = work.all([fn() => label + "y", fn() => "z"])
+    assert(names[0] == "xy" && names[1] == "z")
+
+    let pending = conc.start(fn() => load(base + 1))
+    assert(pending.wait().n == 4)
+
+    // A void expression makes a void lambda.
+    let hits: int[] = []
+    let record = fn(n: int) => hits.push(n)
+    record(5)
+    run(fn() => hits.push(6))
+    assert(hits.len() == 2 && hits[1] == 6)
+
+    // A thrown exception leaves through whoever calls the lambda.
+    let risky = fn() => failing()
+    let message: string = ""
+    try {
+        risky()
+    } catch (e: Exception) {
+        message = e.message
+    }
+
+    assert(message == "no rows")
+
+    // Held as a typed value, an array of them, and returned from a lambda.
+    let steps: (fn(int): int)[] = [fn(x: int) => x + 1, twice]
+    assert(steps.len() == 2)
+    let adder = fn(n: int) => fn(x: int) => x + n
+    let add2 = adder(2)
+    assert(add2(5) == 7)
+}

@@ -1609,6 +1609,9 @@ func (w *walker) expr(expr ast.Expr) ast.Expr {
 		}
 	case *ast.ReceiveExpr:
 		e.Source = w.expr(e.Source)
+		if e.Timeout != nil {
+			e.Timeout = w.expr(e.Timeout)
+		}
 	}
 	return expr
 }

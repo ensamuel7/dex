@@ -1,0 +1,31 @@
+// Runs each function in order and gives what they returned.
+fn all<T>(work: (fn(): T)[]): T[] {
+    let out: T[] = []
+    foreach (work as w) {
+        out.push(w())
+    }
+
+    return out
+}
+
+// The first function that gives a value, or null when there are none.
+fn first<T>(work: (fn(): T)[]): T? {
+    foreach (work as w) {
+        return w()
+    }
+
+    return null
+}
+
+fn orElse(hook: (fn(int): string)?, n: int): string {
+    if (hook == null) {
+        return "none"
+    }
+
+    return hook(n)
+}
+
+struct Hooks {
+    before: (fn(): void)[]
+    format: (fn(int): string)?
+}

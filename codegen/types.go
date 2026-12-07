@@ -328,6 +328,21 @@ func (g *Generator) structArrayCleanupFunc(elemType ast.Type) string {
 	return "NULL"
 }
 
+// chanElemCleanup is what a channel runs on each value still in it when it is
+// destroyed: one sent and never received is the channel's to release.
+func (g *Generator) chanElemCleanup(t ast.Type) string {
+	if t == ast.TypeVoid || ast.IsStructOptionalType(t) {
+		return "NULL"
+	}
+	if ast.IsHeapType(t) || ast.IsHeapOptionalType(t) {
+		return "dex_chan_ptr_elem_cleanup"
+	}
+	if ast.IsStructType(t) || ast.IsEnumType(t) || ast.IsInterfaceType(t) || ast.IsFuncType(t) {
+		return g.structArrayCleanupFunc(t)
+	}
+	return "NULL"
+}
+
 // mapSuffix returns the suffix for map C functions (e.g. "str_int")
 func (g *Generator) mapSuffix(t ast.Type) string {
 	return g.mapKeySuffix(ast.MapKeyType(t)) + "_" + g.mapValSuffix(ast.MapValueType(t))
@@ -678,11 +693,17 @@ func (g *Generator) typeOfExpr(expr ast.Expr) ast.Type {
 		return ast.ChanTypeOf(e.ElemType)
 	case *ast.ReceiveExpr:
 		srcType := g.typeOfExpr(e.Source)
+		elem := ast.TypeVoid
 		if ast.IsChanType(srcType) {
-			return ast.ChanElemType(srcType)
+			elem = ast.ChanElemType(srcType)
+		} else if ast.IsTaskType(srcType) {
+			elem = ast.TaskReturnType(srcType)
 		}
-		if ast.IsTaskType(srcType) {
-			return ast.TaskReturnType(srcType)
+		if e.Timeout != nil && elem != ast.TypeVoid {
+			return ast.OptionalTypeOf(elem)
+		}
+		if elem != ast.TypeVoid {
+			return elem
 		}
 	case *ast.EnumAccessExpr:
 		return e.EnumType

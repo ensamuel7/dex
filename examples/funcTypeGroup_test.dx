@@ -1,0 +1,100 @@
+import "modules/workList/work"
+
+struct Count {
+    n: int
+    label: string
+}
+
+fn slowCount(n: int): Count {
+    return Count { n: n, label: "count " + n }
+}
+
+fn ten(): int {
+    return 10
+}
+
+fn makeAdder(n: int): fn(int): int {
+    return fn(x: int): int {
+        return x + n
+    }
+}
+
+fn applyAll(fs: (fn(int): int)[], x: int): int[] {
+    let out: int[] = []
+    foreach (fs as f) {
+        out.push(f(x))
+    }
+
+    return out
+}
+
+fn pickers(): (fn(): string)[] {
+    return [fn(): string {
+        return "a"
+    }, fn(): string {
+        return "b"
+    }]
+}
+
+fn main(): void {
+    // A module's generic taking (fn(): T)[], T learned from an array literal of lambdas.
+    let counts: Count[] = work.all([fn(): Count {
+        return slowCount(1)
+    }, fn(): Count {
+        return slowCount(2)
+    }])
+    assert(counts.len() == 2)
+    assert(counts[0].n == 1 && counts[1].label == "count 2")
+
+    // A scalar T, from lambdas that close over locals and a plain function value.
+    let base: int = 5
+    let label: string = "x"
+    let ints: int[] = work.all([fn(): int {
+        return base + 1
+    }, ten, fn(): int {
+        return label.len()
+    }])
+    assert(ints.len() == 3 && ints[0] == 6 && ints[1] == 10 && ints[2] == 1)
+
+    let strs: string[] = work.all([fn(): string {
+        return label + "y"
+    }])
+    assert(strs[0] == "xy")
+
+    // From a typed variable, including an empty one, whose type gives T.
+    let ws: (fn(): Count)[] = []
+    assert(work.all(ws).len() == 0)
+    ws.push(fn(): Count {
+        return slowCount(base)
+    })
+    assert(work.all(ws)[0].label == "count 5")
+
+    let firstCount: Count? = work.first(ws)
+    assert(firstCount != null && firstCount.n == 5)
+
+    // An optional function, held and left empty.
+    let hook: (fn(int): string)? = fn(n: int): string {
+        return "n=" + n
+    }
+
+    assert(work.orElse(hook, 3) == "n=3")
+    assert(work.orElse(null, 3) == "none")
+    let missing: (fn(int): string)?
+    assert(missing == null)
+
+    // Parameters, returns and fields of the grouped type.
+    let added: int[] = applyAll([makeAdder(1), makeAdder(base)], 10)
+    assert(added[0] == 11 && added[1] == 15)
+    let pick = pickers()[1]
+    assert(pick() == "b")
+
+    let calls: int = 0
+    let hooks: work.Hooks = work.Hooks { before: [fn(): void {
+        calls++
+    }], format: null }
+    foreach (hooks.before as b) {
+        b()
+    }
+
+    assert(hooks.format == null)
+}

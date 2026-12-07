@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 // === Channel (blocking bounded queue) ===
 typedef struct {
@@ -18,18 +19,32 @@ typedef struct {
     pthread_mutex_t lock;
     pthread_cond_t not_empty;
     pthread_cond_t not_full;
+    // Releases what an element holds. A value sent and never received, such as
+    // a result that came after its receiver gave up waiting, is still owned by
+    // the channel and has to go with it.
+    void (*cleanup)(void*);
 } DexChan;
 
 static void dex_chan_destroy(void* ptr) {
     DexChan* ch = (DexChan*)ptr;
+    if (ch->cleanup) {
+        for (int i = 0; i < ch->len; i++) {
+            ch->cleanup((char*)ch->data + ((ch->head + i) % ch->cap) * ch->elem_size);
+        }
+    }
     pthread_mutex_destroy(&ch->lock);
     pthread_cond_destroy(&ch->not_empty);
     pthread_cond_destroy(&ch->not_full);
     free(ch->data);
 }
 
-DexChan* dex_chan_new(int elem_size, int cap) {
+static void dex_chan_ptr_elem_cleanup(void* ptr) {
+    dex_release(*(void**)ptr);
+}
+
+DexChan* dex_chan_new(int elem_size, int cap, void (*cleanup)(void*)) {
     DexChan* ch = (DexChan*)dex_obj_alloc(sizeof(DexChan), dex_chan_destroy);
+    ch->cleanup = cleanup;
     ch->elem_size = elem_size;
     ch->cap = cap;
     ch->len = 0;
@@ -75,6 +90,38 @@ void dex_chan_recv(DexChan* ch, void* out) {
     ch->len--;
     pthread_cond_signal(&ch->not_full);
     pthread_mutex_unlock(&ch->lock);
+}
+
+// Waits at most ms milliseconds for a value. Returns 1 with the value in out, or
+// 0 when none arrived in time or the channel is closed and empty. ms <= 0 only
+// takes a value already there.
+int dex_chan_recv_for(DexChan* ch, void* out, int ms) {
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    if (ms > 0) {
+        until.tv_sec += ms / 1000;
+        until.tv_nsec += (long)(ms % 1000) * 1000000L;
+        if (until.tv_nsec >= 1000000000L) {
+            until.tv_sec++;
+            until.tv_nsec -= 1000000000L;
+        }
+    }
+    pthread_mutex_lock(&ch->lock);
+    while (ch->len == 0 && !ch->closed && ms > 0) {
+        if (pthread_cond_timedwait(&ch->not_empty, &ch->lock, &until) != 0) {
+            break;
+        }
+    }
+    if (ch->len == 0) {
+        pthread_mutex_unlock(&ch->lock);
+        return 0;
+    }
+    memcpy(out, (char*)ch->data + ch->head * ch->elem_size, ch->elem_size);
+    ch->head = (ch->head + 1) % ch->cap;
+    ch->len--;
+    pthread_cond_signal(&ch->not_full);
+    pthread_mutex_unlock(&ch->lock);
+    return 1;
 }
 
 void dex_chan_close(DexChan* ch) {

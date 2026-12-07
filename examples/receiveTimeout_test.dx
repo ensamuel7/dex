@@ -1,0 +1,61 @@
+import "time"
+
+struct Outcome {
+    value: string
+    tags: string[]
+}
+
+fn slow(ms: int, s: string): string {
+    time.sleep(ms)
+    return s
+}
+
+fn main(): void {
+    // A value already waiting is taken, and an empty channel gives null.
+    let ints = channel(int)
+    send(ints, 7)
+    let got: int? = receive(ints, 0)
+    assert(got != null && got == 7)
+    let none: int? = receive(ints, 0)
+    assert(none == null)
+
+    // Waits up to the timeout and no longer.
+    let began: long = time.nowNs()
+    let late: int? = receive(ints, 50)
+    let waited: long = (time.nowNs() - began) / 1000000
+    assert(late == null)
+    assert(waited >= 45 && waited < 400)
+
+    // A task: too soon gives null, and the late value is released with the task.
+    let t = spawn slow(150, "done")
+    let early: string? = receive(t, 20)
+    assert(early == null)
+    let ready: string? = receive(t, 1000)
+    assert(ready != null && ready == "done")
+
+    let dropped = spawn slow(100, "nobody reads this")
+    assert(receive(dropped, 1) == null)
+
+    // A struct comes back boxed, owning what it holds.
+    let outcomes = channel(Outcome)
+    let label: string = "x"
+    spawn {
+        send(outcomes, Outcome { value: label + "y", tags: [label] })
+    }
+
+    let o: Outcome? = receive(outcomes, 1000)
+    assert(o != null && o.value == "xy" && o.tags[0] == "x")
+
+    // Values left in a channel nobody receives from are the channel's to release.
+    let leftover = channel(Outcome)
+    send(leftover, Outcome { value: "a" + label, tags: ["b"] })
+    let strs = channel(string)
+    send(strs, "left" + label)
+
+    // A closed, empty channel gives null at once.
+    let closed = channel(string)
+    close(closed)
+    assert(receive(closed, 1000) == null)
+
+    time.sleep(150)
+}

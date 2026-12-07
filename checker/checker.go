@@ -56,6 +56,9 @@ type Checker struct {
 	// codegen emits them.
 	pending        []ast.Function
 	pendingStructs []ast.StructDef
+	// declaring is the names the let being checked declares, which its value
+	// cannot read yet: see checkDefaultNotShadowed.
+	declaring []string
 }
 
 // addError records a checker error.

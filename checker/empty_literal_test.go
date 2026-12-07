@@ -151,6 +151,8 @@ fn wait(ms: int = WAIT, extra: int = WAIT + 1): int {
         let WAIT: int = -1
         assert(wait(1) > 0)
     }`},
+		{"the let being declared", `let WAIT: int = wait()
+    assert(WAIT > 0)`},
 	} {
 		err := checkGenericSource(t, decls+"\nfn main(): void {\n    "+c.body+"\n}\n")
 		if err == nil || !strings.Contains(err.Error(), "which a local here shadows") {

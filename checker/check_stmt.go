@@ -10,6 +10,9 @@ import (
 func (c *Checker) checkStmt(stmt ast.Stmt, returnType ast.Type) error {
 	switch s := stmt.(type) {
 	case *ast.LetStmt:
+		saved := c.declaring
+		c.declaring = append(append([]string{s.Name}, s.Names...), saved...)
+		defer func() { c.declaring = saved }()
 		if s.Name != "" {
 			if err := c.checkIdentifierName(s.Name, "variable", s.Pos); err != nil {
 				return err

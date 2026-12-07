@@ -2,6 +2,7 @@ package checker
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -444,8 +445,16 @@ func (c *Checker) checkDefaultNotShadowed(e *ast.CallExpr, sig funcSig, i int) e
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		for depth := len(c.scopes) - 1; depth >= 1; depth-- {
-			if _, local := c.scopes[depth][name]; local {
+		for depth := len(c.scopes); depth >= 1; depth-- {
+			local := false
+			if depth == len(c.scopes) {
+				// The let being declared: its C variable is in scope in its own
+				// initialiser, uninitialised.
+				local = len(c.scopes) > 1 && slices.Contains(c.declaring, name)
+			} else {
+				_, local = c.scopes[depth][name]
+			}
+			if local {
 				param := fmt.Sprintf("parameter %d", i+1)
 				if i < len(sig.ParamNames) {
 					param = "'" + sig.ParamNames[i] + "'"

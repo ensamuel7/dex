@@ -1006,7 +1006,9 @@ the checker refuses it. A method's signature reads `sd.Methods`, not the flatten
 copy, so a pass that replaces the node has to do both. Lint counts a default as a
 use (`visitDefaults`). A single-file program has no prefix to protect it, so
 `checkDefaultNotShadowed` refuses a call whose omitted default reads a name a
-local in the caller's scopes holds (`c.scopes[1:]`). Only a name the default
+local in the caller's scopes holds (`c.scopes[1:]`), or the `let` whose value
+it is in (`c.declaring`), whose C variable is already in scope there,
+uninitialised. Only a name the default
 reads: a default *calling* a shadowed function already works, because
 `renameShadowedFunctions` renames the function.
 

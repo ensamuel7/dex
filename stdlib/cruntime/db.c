@@ -443,6 +443,11 @@ static void dex_db_note(const char* state, const char* message, const char* deta
     while (n > 0 && (dex_db_errmsg[n - 1] == '\n' || dex_db_errmsg[n - 1] == ' ')) dex_db_errmsg[--n] = '\0';
 }
 
+// A broken constraint is the caller's to report, usually as a 422, so it is not logged as a database error.
+static int dex_db_constraint_failed(void) {
+    return dex_db_sqlstate[0] == '2' && dex_db_sqlstate[1] == '3';
+}
+
 #ifdef DEX_HAS_POSTGRES
 static void dex_db_pg_note(PGresult* res, int ok) {
     if (ok) { dex_db_note(NULL, NULL, NULL); return; }
@@ -937,7 +942,7 @@ int dex_db_exec(int conn, const char* sql) {
                 break;
             }
             int broken = dex_db_pg_broken(pool->connections[entry]);
-            if (!broken) {
+            if (!broken && !dex_db_constraint_failed()) {
                 fprintf(stderr, "db.exec error: %s", PQerrorMessage(pool->connections[entry]));
             }
             PQclear(res);
@@ -1029,7 +1034,7 @@ int dex_db_query(int conn, const char* sql) {
             dex_db_pg_note(res, PQresultStatus(res) == PGRES_TUPLES_OK);
             if (PQresultStatus(res) == PGRES_TUPLES_OK) break;
             int broken = dex_db_pg_broken(pool->connections[entry]);
-            if (!broken) {
+            if (!broken && !dex_db_constraint_failed()) {
                 fprintf(stderr, "db.query error: %s", PQerrorMessage(pool->connections[entry]));
             }
             PQclear(res);
@@ -2051,7 +2056,7 @@ _Bool dex_db_step(int stmt_id) {
                         break;
                     }
                     int broken = dex_db_pg_broken(pool->connections[entry]);
-                    if (!broken) {
+                    if (!broken && !dex_db_constraint_failed()) {
                         fprintf(stderr, "db.step error: %s", PQerrorMessage(pool->connections[entry]));
                     }
                     PQclear(res);
@@ -2092,7 +2097,7 @@ _Bool dex_db_step(int stmt_id) {
                 if (st == PGRES_TUPLES_OK || st == PGRES_COMMAND_OK) break;
 
                 int broken = dex_db_pg_broken(pg);
-                if (!broken) {
+                if (!broken && !dex_db_constraint_failed()) {
                     fprintf(stderr, "db.step error: %s", PQerrorMessage(pg));
                 }
                 PQclear(s->pg_result);
@@ -2526,7 +2531,7 @@ int dex_db_query_params(int conn, const char* sql, DexArrayString* args) {
         dex_db_pg_note(res, PQresultStatus(res) == PGRES_TUPLES_OK);
         if (PQresultStatus(res) == PGRES_TUPLES_OK) break;
         int broken = dex_db_pg_broken(pool->connections[entry]);
-        if (!broken) {
+        if (!broken && !dex_db_constraint_failed()) {
             fprintf(stderr, "db.queryParams error: %s", PQerrorMessage(pool->connections[entry]));
         }
         PQclear(res);
@@ -2595,7 +2600,7 @@ int dex_db_exec_params(int conn, const char* sql, DexArrayString* args) {
             break;
         }
         int broken = dex_db_pg_broken(pool->connections[entry]);
-        if (!broken) {
+        if (!broken && !dex_db_constraint_failed()) {
             fprintf(stderr, "db.execParams error: %s", PQerrorMessage(pool->connections[entry]));
         }
         PQclear(res);

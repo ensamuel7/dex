@@ -1,0 +1,44 @@
+// receive on the handle of a task that returns nothing waits for it to finish.
+import "fmt"
+import "time"
+
+let mu: mutex = mutex
+let finished: int = 0
+
+fn work(ms: int): void {
+    time.sleep(ms)
+    mu.lock()
+    finished = finished + 1
+    mu.unlock()
+}
+
+fn count(): int {
+    mu.lock()
+    defer mu.unlock()
+    return finished
+}
+
+fn main(): void {
+    let call = spawn work(50)
+    receive(call)
+    assert(count() == 1)
+
+    let label: string = "block"
+    let block = spawn {
+        time.sleep(50)
+        mu.lock()
+        finished = finished + label.len()
+        mu.unlock()
+    }
+
+    receive(block)
+    assert(count() == 6)
+
+    // A handle nobody receives on does not hold its task up.
+    spawn work(0)
+    let last = spawn work(20)
+    receive(last)
+    assert(count() >= 7)
+
+    fmt.println("spawnVoid_test: all assertions passed")
+}

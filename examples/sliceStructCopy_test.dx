@@ -40,7 +40,9 @@ fn base(): Narrow {
 }
 
 fn twoConditions(): Narrow {
-    return base().where("connector_id", "1").where("status", "Available")
+    return base()
+        .where("connector_id", "1")
+        .where("status", "Available")
 }
 
 fn render(n: Node): string {
@@ -73,7 +75,11 @@ fn main(): void {
     // A part of an array, kept after the array is gone.
     let kept: Cond[] = []
     if (true) {
-        let all: Cond[] = base().where("a", "1").where("b", "2").where("c", "3").where("d", "4").conds
+        let all: Cond[] = base()
+            .where("a", "1")
+            .where("b", "2")
+            .where("c", "3")
+            .where("d", "4").conds
         kept = middle(all)
     }
 

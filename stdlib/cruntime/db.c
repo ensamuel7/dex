@@ -19,13 +19,20 @@
 #include <mongoc/mongoc.h>
 #endif
 
-#define DEX_DB_MAX_CONNS 16
+// Handles db.open can give out. A pooling library such as Savy opens one
+// single-threaded handle per pooled connection, so this bounds the pool too.
+// The slots are allocated as they are first used: a program that opens one
+// connection pays for one.
+#define DEX_DB_MAX_CONNS 128
 // One per statement a pass of the event loop can send before its results are
 // read, so as many as http.hold has tickets.
 #define DEX_DB_MAX_RESULTS 65536
 #define DEX_DB_PIPE_MAX 1024
 #define DEX_DB_MAX_STMTS 64
-#define DEX_DB_POOL_SIZE 16
+// Server connections one shared Postgres handle keeps: DB_POOL_SIZE, 16 by
+// default, at most DEX_DB_POOL_SIZE.
+#define DEX_DB_POOL_SIZE 64
+#define DEX_DB_POOL_DEFAULT 16
 
 // A query result and a prepared statement are both row sources, and db.col and
 // db.fill read a row from either, so the two share one handle space with a
@@ -176,7 +183,15 @@ typedef struct {
 #endif
 } DexDbStmt;
 
-static DexDbConn dex_db_conns[DEX_DB_MAX_CONNS];
+static DexDbConn* dex_db_conns[DEX_DB_MAX_CONNS];
+// What an index no open has used reads as: no driver, so every call on it
+// fails as a closed handle does.
+static DexDbConn dex_db_conn_none;
+
+static DexDbConn* dex_db_conn_at(int i) {
+    DexDbConn* c = dex_db_conns[i];
+    return c ? c : &dex_db_conn_none;
+}
 static DexDbResult dex_db_results[DEX_DB_MAX_RESULTS];
 static DexDbStmt dex_db_stmts[DEX_DB_MAX_STMTS];
 static pthread_mutex_t dex_db_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -311,7 +326,7 @@ static void dex_db_pg_name_stmt(DexDbStmt* s) {
 // client at once, so a fleet needs this turned down or a pooler in front.
 static int dex_db_pool_size(void) {
     const char* env = getenv("DB_POOL_SIZE");
-    if (!env || !*env) return DEX_DB_POOL_SIZE;
+    if (!env || !*env) return DEX_DB_POOL_DEFAULT;
     int n = dex_parse_int(env);
     if (n < 1) n = 1;
     if (n > DEX_DB_POOL_SIZE) n = DEX_DB_POOL_SIZE;
@@ -683,9 +698,10 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
     pthread_mutex_lock(&dex_db_mutex);
     int slot = -1;
     for (int i = 0; i < DEX_DB_MAX_CONNS; i++) {
-        if (dex_db_conns[i].driver == DEX_DB_DRIVER_NONE) {
+        if (!dex_db_conns[i]) dex_db_conns[i] = (DexDbConn*)dex_xcalloc(1, sizeof(DexDbConn));
+        if (dex_db_conns[i]->driver == DEX_DB_DRIVER_NONE) {
             slot = i;
-            dex_db_conns[i].driver = -1; // reserve slot
+            dex_db_conns[i]->driver = -1; // reserve slot
             break;
         }
     }
@@ -704,19 +720,19 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         if (rc != SQLITE_OK) {
             if (db) sqlite3_close(db);
             pthread_mutex_lock(&dex_db_mutex);
-            memset(&dex_db_conns[slot], 0, sizeof(DexDbConn));
+            memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
         pthread_mutex_lock(&dex_db_mutex);
-        dex_db_conns[slot].driver = DEX_DB_DRIVER_SQLITE;
-        dex_db_conns[slot].sqlite_conn = db;
+        dex_db_conn_at(slot)->driver = DEX_DB_DRIVER_SQLITE;
+        dex_db_conn_at(slot)->sqlite_conn = db;
         pthread_mutex_unlock(&dex_db_mutex);
         return slot;
 
 #ifdef DEX_HAS_POSTGRES
     } else if (strcmp(driver, "postgres") == 0) {
-        DexDbPool* pool = &dex_db_conns[slot].pg_pool;
+        DexDbPool* pool = &dex_db_conn_at(slot)->pg_pool;
         memset(pool, 0, sizeof(DexDbPool));
         pthread_mutex_init(&pool->lock, NULL);
         pthread_cond_init(&pool->available, NULL);
@@ -735,7 +751,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
                 pthread_mutex_destroy(&pool->lock);
                 pthread_cond_destroy(&pool->available);
                 pthread_mutex_lock(&dex_db_mutex);
-                memset(&dex_db_conns[slot], 0, sizeof(DexDbConn));
+                memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
                 pthread_mutex_unlock(&dex_db_mutex);
                 return -1;
             }
@@ -746,7 +762,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         }
         pool->size = want;
         pthread_mutex_lock(&dex_db_mutex);
-        dex_db_conns[slot].driver = DEX_DB_DRIVER_POSTGRES;
+        dex_db_conn_at(slot)->driver = DEX_DB_DRIVER_POSTGRES;
         pthread_mutex_unlock(&dex_db_mutex);
         return slot;
 #endif
@@ -756,7 +772,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         MYSQL* my = mysql_init(NULL);
         if (!my) {
             pthread_mutex_lock(&dex_db_mutex);
-            memset(&dex_db_conns[slot], 0, sizeof(DexDbConn));
+            memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
@@ -771,13 +787,13 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         if (!mysql_real_connect(my, host, user, pass_param, db_param, port, NULL, 0)) {
             mysql_close(my);
             pthread_mutex_lock(&dex_db_mutex);
-            memset(&dex_db_conns[slot], 0, sizeof(DexDbConn));
+            memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
         pthread_mutex_lock(&dex_db_mutex);
-        dex_db_conns[slot].driver = DEX_DB_DRIVER_MYSQL;
-        dex_db_conns[slot].mysql_conn = my;
+        dex_db_conn_at(slot)->driver = DEX_DB_DRIVER_MYSQL;
+        dex_db_conn_at(slot)->mysql_conn = my;
         pthread_mutex_unlock(&dex_db_mutex);
         return slot;
 #endif
@@ -791,7 +807,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         mongoc_client_t* client = mongoc_client_new(dsn);
         if (!client) {
             pthread_mutex_lock(&dex_db_mutex);
-            memset(&dex_db_conns[slot], 0, sizeof(DexDbConn));
+            memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
@@ -801,13 +817,13 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         const char* dbname = uri ? mongoc_uri_get_database(uri) : NULL;
 
         pthread_mutex_lock(&dex_db_mutex);
-        dex_db_conns[slot].driver = DEX_DB_DRIVER_MONGO;
-        dex_db_conns[slot].mongo_client = client;
+        dex_db_conn_at(slot)->driver = DEX_DB_DRIVER_MONGO;
+        dex_db_conn_at(slot)->mongo_client = client;
         if (dbname && dbname[0]) {
-            strncpy(dex_db_conns[slot].mongo_dbname, dbname, 255);
-            dex_db_conns[slot].mongo_dbname[255] = '\0';
+            strncpy(dex_db_conn_at(slot)->mongo_dbname, dbname, 255);
+            dex_db_conn_at(slot)->mongo_dbname[255] = '\0';
         } else {
-            strcpy(dex_db_conns[slot].mongo_dbname, "test");
+            strcpy(dex_db_conn_at(slot)->mongo_dbname, "test");
         }
         pthread_mutex_unlock(&dex_db_mutex);
         if (uri) mongoc_uri_destroy(uri);
@@ -816,7 +832,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
     }
     // Unknown driver — release the reserved slot
     pthread_mutex_lock(&dex_db_mutex);
-    memset(&dex_db_conns[slot], 0, sizeof(DexDbConn));
+    memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
     pthread_mutex_unlock(&dex_db_mutex);
     return -1;
 }
@@ -834,7 +850,7 @@ int dex_db_open_single_threaded(const char* driver, const char* dsn) {
 // ==========================================================================
 int dex_db_exec(int conn, const char* sql) {
     if (conn < 0 || conn >= DEX_DB_MAX_CONNS) return -1;
-    DexDbConn* c = &dex_db_conns[conn];
+    DexDbConn* c = dex_db_conn_at(conn);
 
     if (c->driver == DEX_DB_DRIVER_SQLITE) {
         char* err = NULL;
@@ -915,7 +931,7 @@ int dex_db_exec(int conn, const char* sql) {
 // ==========================================================================
 int dex_db_query(int conn, const char* sql) {
     if (conn < 0 || conn >= DEX_DB_MAX_CONNS) return -1;
-    DexDbConn* c = &dex_db_conns[conn];
+    DexDbConn* c = dex_db_conn_at(conn);
 
     int slot = dex_db_result_reserve();
     if (slot < 0) return -1;
@@ -1419,7 +1435,7 @@ void dex_db_free(int rows) {
 #ifdef DEX_HAS_POSTGRES
     else if (r->driver == DEX_DB_DRIVER_POSTGRES) {
         if (r->piped == 2 && r->pool_conn >= 0 && r->pool_conn < DEX_DB_MAX_CONNS) {
-            dex_db_pipe_collect(&dex_db_conns[r->pool_conn].pg_pool);
+            dex_db_pipe_collect(&dex_db_conn_at(r->pool_conn)->pg_pool);
         }
         // The connection went back at query time; only the rows are left.
         if (r->pg_result) PQclear(r->pg_result);
@@ -1445,7 +1461,7 @@ void dex_db_free(int rows) {
 // ==========================================================================
 void dex_db_close(int conn) {
     if (conn < 0 || conn >= DEX_DB_MAX_CONNS) return;
-    DexDbConn* c = &dex_db_conns[conn];
+    DexDbConn* c = dex_db_conn_at(conn);
 
     if (c->driver == DEX_DB_DRIVER_SQLITE) {
         if (c->sqlite_conn) sqlite3_close(c->sqlite_conn);
@@ -1482,7 +1498,7 @@ void dex_db_close(int conn) {
 // ==========================================================================
 int dex_db_prepare(int conn, const char* sql) {
     if (conn < 0 || conn >= DEX_DB_MAX_CONNS) return -1;
-    DexDbConn* c = &dex_db_conns[conn];
+    DexDbConn* c = dex_db_conn_at(conn);
 
     pthread_mutex_lock(&dex_db_mutex);
     int slot = -1;
@@ -1951,7 +1967,7 @@ _Bool dex_db_step(int stmt_id) {
         // and this used to run on connections[0] no matter who else held it.
         if (!s->pg_result) {
             if (s->conn_slot < 0 || s->conn_slot >= DEX_DB_MAX_CONNS) return 0;
-            DexDbPool* pool = &dex_db_conns[s->conn_slot].pg_pool;
+            DexDbPool* pool = &dex_db_conn_at(s->conn_slot)->pg_pool;
             int entry = dex_db_pool_acquire(pool);
             if (entry < 0) { dex_db_pg_note(NULL, 0); return 0; }
 
@@ -2063,7 +2079,7 @@ int dex_db_affected(int stmt_id) {
     DexDbStmt* s = &dex_db_stmts[_slot];
     if (s->driver == DEX_DB_DRIVER_SQLITE) {
         if (s->conn_slot < 0 || s->conn_slot >= DEX_DB_MAX_CONNS) return 0;
-        sqlite3* c = dex_db_conns[s->conn_slot].sqlite_conn;
+        sqlite3* c = dex_db_conn_at(s->conn_slot)->sqlite_conn;
         return c ? sqlite3_changes(c) : 0;
 #ifdef DEX_HAS_POSTGRES
     } else if (s->driver == DEX_DB_DRIVER_POSTGRES) {
@@ -2181,7 +2197,7 @@ static void dex_db_pipe_collect(DexDbPool* pool) {
 static void dex_db_result_settle(DexDbResult* r) {
     if (r->driver != DEX_DB_DRIVER_POSTGRES || !r->piped) return;
     if (r->piped == 2 && r->pool_conn >= 0 && r->pool_conn < DEX_DB_MAX_CONNS) {
-        dex_db_pipe_collect(&dex_db_conns[r->pool_conn].pg_pool);
+        dex_db_pipe_collect(&dex_db_conn_at(r->pool_conn)->pg_pool);
     }
     if (r->piped == 2) {
         r->pg_result = NULL;
@@ -2209,7 +2225,7 @@ int dex_db_send(int stmt_id) {
 #ifdef DEX_HAS_POSTGRES
     if (s->driver == DEX_DB_DRIVER_POSTGRES) {
         if (s->conn_slot < 0 || s->conn_slot >= DEX_DB_MAX_CONNS) return -1;
-        DexDbPool* pool = &dex_db_conns[s->conn_slot].pg_pool;
+        DexDbPool* pool = &dex_db_conn_at(s->conn_slot)->pg_pool;
         if (pool->pipe_active && pool->pipe_count + 2 > DEX_DB_PIPE_MAX) dex_db_pipe_collect(pool);
 
         int rslot = dex_db_result_reserve();
@@ -2330,7 +2346,7 @@ void dex_db_finalize(int stmt_id) {
         // names are never reused, so anything missed here is only wasted memory
         // on the server until that connection is recycled.
         if (s->conn_slot >= 0 && s->conn_slot < DEX_DB_MAX_CONNS) {
-            DexDbPool* pool = &dex_db_conns[s->conn_slot].pg_pool;
+            DexDbPool* pool = &dex_db_conn_at(s->conn_slot)->pg_pool;
             char dealloc[96];
             snprintf(dealloc, sizeof(dealloc), "DEALLOCATE %s", s->pg_stmt_name);
             for (int i = 0; i < pool->size; i++) {
@@ -2410,7 +2426,7 @@ static const char** dex_db_param_vector(DexArrayString* args, int* count) {
 
 int dex_db_query_params(int conn, const char* sql, DexArrayString* args) {
     if (conn < 0 || conn >= DEX_DB_MAX_CONNS) return -1;
-    DexDbConn* c = &dex_db_conns[conn];
+    DexDbConn* c = dex_db_conn_at(conn);
 
 #ifdef DEX_HAS_POSTGRES
     if (c->driver != DEX_DB_DRIVER_POSTGRES) {
@@ -2484,7 +2500,7 @@ int dex_db_query_params(int conn, const char* sql, DexArrayString* args) {
 
 int dex_db_exec_params(int conn, const char* sql, DexArrayString* args) {
     if (conn < 0 || conn >= DEX_DB_MAX_CONNS) return -1;
-    DexDbConn* c = &dex_db_conns[conn];
+    DexDbConn* c = dex_db_conn_at(conn);
 
 #ifdef DEX_HAS_POSTGRES
     if (c->driver != DEX_DB_DRIVER_POSTGRES) {
@@ -2531,4 +2547,64 @@ int dex_db_exec_params(int conn, const char* sql, DexArrayString* args) {
     fprintf(stderr, "db.execParams: this build has no postgres support\n");
     return -1;
 #endif
+}
+
+// ==========================================================================
+// dex_db_notification
+// ==========================================================================
+// The connection is the listener's own (a LISTEN belongs to the session that
+// ran it), so holding its entry while waiting keeps nobody else out. A
+// connection the pool had to reopen listens to nothing until LISTEN runs again.
+#ifdef DEX_HAS_POSTGRES
+#include <time.h>
+
+static long long dex_db_now_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void dex_db_sleep_ms(int ms) {
+    if (ms <= 0) return;
+    struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
+    while (nanosleep(&ts, &ts) != 0 && errno == EINTR) {}
+}
+#endif
+
+char* dex_db_notification(int conn, int timeout_ms) {
+#ifdef DEX_HAS_POSTGRES
+    if (conn >= 0 && conn < DEX_DB_MAX_CONNS && dex_db_conn_at(conn)->driver == DEX_DB_DRIVER_POSTGRES) {
+        DexDbPool* pool = &dex_db_conn_at(conn)->pg_pool;
+        int entry = dex_db_pool_acquire(pool);
+        if (entry < 0) {
+            // Unreachable: wait out the time rather than have a loop spin on it.
+            dex_db_sleep_ms(timeout_ms);
+            return dex_xstrdup("");
+        }
+        PGconn* pg = pool->connections[entry];
+        char* out = NULL;
+        long long deadline = dex_db_now_ms() + (timeout_ms > 0 ? timeout_ms : 0);
+        for (;;) {
+            if (!PQconsumeInput(pg)) break;
+            PGnotify* n = PQnotifies(pg);
+            if (n) {
+                out = dex_xstrdup(n->extra ? n->extra : "");
+                PQfreemem(n);
+                break;
+            }
+            long long left = deadline - dex_db_now_ms();
+            if (left <= 0) break;
+            struct pollfd p = { PQsocket(pg), POLLIN, 0 };
+            if (p.fd < 0) break;
+            int r = poll(&p, 1, (int)left);
+            if (r < 0 && errno != EINTR) break;
+        }
+        dex_db_pool_release(pool, entry);
+        return out ? out : dex_xstrdup("");
+    }
+#else
+    (void)conn;
+    (void)timeout_ms;
+#endif
+    return dex_xstrdup("");
 }

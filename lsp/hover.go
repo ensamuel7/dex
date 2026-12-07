@@ -171,10 +171,16 @@ func (s *Server) hoverIdent(uri string, text string, tokens []token.Token, tok *
 					return fmt.Sprintf("```dex\n(method) %s.%s\n```\n\n%s", typeName(t), m.sig, m.doc)
 				}
 			}
-			if result := hoverUserModuleFunc(program, objTok.Value, name); result != "" {
+			// The file's name for a module may not be the module's identity,
+			// which is what its merged functions are named under.
+			module := objTok.Value
+			if id, ok := program.ModuleAliases[module]; ok {
+				module = id
+			}
+			if result := hoverUserModuleFunc(program, module, name); result != "" {
 				return result
 			}
-			if result := hoverForwardedMethod(program, objTok.Value, name); result != "" {
+			if result := hoverForwardedMethod(program, module, name); result != "" {
 				return result
 			}
 		}

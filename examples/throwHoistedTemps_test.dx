@@ -1,0 +1,44 @@
+import "fmt"
+
+struct LookupError(message: string, line: int) {}
+
+fn names(): string[] {
+    let out: string[] = []
+    out.push("ti" + "tle")
+    return out
+}
+
+fn closest(name: string, among: string[]): string {
+    return among[0]
+}
+
+fn meant(s: string): string {
+    return " Did you mean " + s + "?"
+}
+
+fn unknown(name: string): void throws Exception {
+    throw Exception("no column " + name + "." + meant(closest(name, names())))
+}
+
+fn unknownTyped(name: string): void throws LookupError {
+    throw LookupError("no column " + closest(name, names()), name.len())
+}
+
+// What a throw's message hoists, the array names() returns here, is released before the throw leaves the frame.
+fn main(): void {
+    for (let i: int = 0; i < 100; i++) {
+        try {
+            unknown("titel")
+        } catch (e: Exception) {
+            assert(e.message == "no column titel. Did you mean title?")
+        }
+
+        try {
+            unknownTyped("titel")
+        } catch (e: LookupError) {
+            assert(e.message == "no column title" && e.line == 5)
+        }
+    }
+
+    fmt.println("ok")
+}

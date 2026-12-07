@@ -260,6 +260,13 @@ func init() {
 				CName:      "dex_db_error_code",
 				Doc:        "The SQLSTATE of the last Postgres statement this thread ran, or of the db.send result it last started reading, such as \"23505\" for a unique violation, or \"\" when it succeeded. A failure that never reached the server, such as a lost connection, reports \"08006\". Postgres only: SQLite and MySQL statements leave it unchanged.",
 			},
+			"notification": {
+				Params:     []ast.Type{ast.TypeInt, ast.TypeInt},
+				ParamNames: []string{"conn", "timeoutMs"},
+				ReturnType: ast.TypeString,
+				CName:      "dex_db_notification",
+				Doc:        "Wait up to timeoutMs for a Postgres NOTIFY on a channel this connection has run LISTEN for, and return its payload, or \"\" when none arrived in time. Give the listener a connection of its own (db.openSingleThreaded): a LISTEN belongs to its session, and the wait holds the connection. A connection that was lost and reopened listens to nothing until LISTEN runs again, so a loop runs it again after an empty wait. Returns \"\" at once for other drivers.",
+			},
 			"step": {
 				Params:     []ast.Type{ast.TypeInt},
 				ParamNames: []string{"stmt"},

@@ -1,0 +1,35 @@
+import "str"
+
+struct Thing {
+    name: string
+    n: int
+
+    fn label(): string {
+        return name + "#" + str.fromInt(n)
+    }
+}
+
+struct Box<T> {
+    value: T
+
+    fn get(): T {
+        return value
+    }
+}
+
+fn make(name: string, n: int): Thing {
+    return Thing { name: name, n: n }
+}
+
+fn countAll(items: Thing[]): int {
+    let total: int = 0
+    for (let i: int = 0; i < items.len(); i++) {
+        total = total + items[i].n
+    }
+
+    return total
+}
+
+fn boxOf<T>(v: T): Box<T> {
+    return Box<T> { value: v }
+}

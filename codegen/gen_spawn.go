@@ -9,6 +9,11 @@ import (
 	"github.com/ensamuel7/dex/resolve"
 )
 
+// spawnDoneSignal ends a task that returns nothing: receive on its handle
+// waits for the task to finish, so the task sends a placeholder when it does.
+// Its channel is buffered, so a handle nobody receives on never blocks it.
+const spawnDoneSignal = "    { int _done = 0; dex_chan_send(_ch, &_done); }\n"
+
 func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 	idx := g.spawnCounter
 	g.spawnCounter++
@@ -60,6 +65,9 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 			var rel strings.Builder
 			g.emitReleaseVar(&rel, "    ", cv.name, cv.typ)
 			sw.WriteString(rel.String())
+		}
+		if e.ReturnType == ast.TypeVoid {
+			sw.WriteString(spawnDoneSignal)
 		}
 		sw.WriteString("    dex_release(_ch);\n")
 		g.spawnWrappers.WriteString(sw.String())
@@ -133,6 +141,9 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 			var rel strings.Builder
 			g.emitReleaseVar(&rel, "    ", fmt.Sprintf("_a%d", i), argTypes[i])
 			g.spawnWrappers.WriteString(rel.String())
+		}
+		if retType == ast.TypeVoid {
+			g.spawnWrappers.WriteString(spawnDoneSignal)
 		}
 		g.spawnWrappers.WriteString("    dex_release(_ch);\n")
 		// void function — no return needed

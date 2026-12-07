@@ -249,6 +249,12 @@ static int dex_notify_pipe_init(DexNotifyPipe* np) {
  * may be compiled in without the other. */
 static void (*dex_shutdown_drain_hook)(void) = NULL;
 
+/* Set by os.holdExit. A server's signal handler asks it before stopping: it
+ * returns 1 when work holds the exit, and the process carries on until the
+ * last hold is released (os.releaseExit ends it then). */
+#define DEX_HAVE_EVENT_LOOP 1
+static int (*dex_shutdown_hold_hook)(void) = NULL;
+
 static void dex_notify_pipe_signal(DexNotifyPipe* np) {
     char c = 1;
     // A full pipe already has a wakeup pending, so a failed write loses

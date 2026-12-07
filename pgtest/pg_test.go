@@ -57,6 +57,17 @@ func TestPostgresPreparedStatements(t *testing.T) {
 	run(t, "pgprep", "DATABASE_URL="+dsn)
 }
 
+// LISTEN and db.notification: an empty wait, a NOTIFY from another
+// connection, one held back until its transaction commits, and a shared
+// handle wider than 16 connections.
+func TestPostgresNotification(t *testing.T) {
+	dsn := os.Getenv("DEX_TEST_POSTGRES")
+	if dsn == "" {
+		t.Skip("set DEX_TEST_POSTGRES to a database this test may create tables in")
+	}
+	run(t, "pgnotify", "DATABASE_URL="+dsn, "DB_POOL_SIZE=24")
+}
+
 func TestMySQL(t *testing.T) {
 	dsn := os.Getenv("DEX_TEST_MYSQL")
 	if dsn == "" {

@@ -389,3 +389,70 @@ static Dex_ExecResult dex_os_run_plain(DexArrayString* args) {
     return dex_os_run_argv(args, opts);
 }
 #endif
+
+/* os.holdExit / os.releaseExit / os.stopping: work that should finish before
+ * the process stops, such as a queue job, holds the exit while it runs. A
+ * SIGTERM or SIGINT then marks the process stopping and leaves it running
+ * until the last hold is released, or DEX_OS_STOP_SECONDS pass. A second
+ * signal stops it at once. */
+#define DEX_OS_STOP_SECONDS 25
+
+static volatile sig_atomic_t dex_os_stop = 0;
+static volatile sig_atomic_t dex_os_signals = 0;
+static int dex_os_holds = 0;
+static int dex_os_hold_installed = 0;
+
+static void dex_os_exit_now(void) {
+#ifdef DEX_PF_FLUSH
+    DEX_PF_FLUSH();
+#endif
+    _exit(0);
+}
+
+static void dex_os_hard_exit(int sig) {
+    (void)sig;
+    dex_os_exit_now();
+}
+
+/* Safe in a signal handler: a flag, an atomic load, signal() and alarm().
+ * Returns 1 when a hold keeps the process running for now. An alarm already
+ * set for longer (a WebSocket drain sets a shorter one) is kept. */
+static int dex_os_exit_held(void) {
+    dex_os_stop = 1;
+    if (__atomic_load_n(&dex_os_holds, __ATOMIC_SEQ_CST) <= 0) return 0;
+    signal(SIGALRM, dex_os_hard_exit);
+    unsigned prev = alarm(DEX_OS_STOP_SECONDS);
+    if (prev > DEX_OS_STOP_SECONDS) alarm(prev);
+    return 1;
+}
+
+static void dex_os_on_signal(int sig) {
+    (void)sig;
+    if (dex_os_signals++ == 0 && dex_os_exit_held()) return;
+    dex_os_exit_now();
+}
+
+/* The handler is installed only where the program left the default: an HTTP
+ * or WebSocket server installs its own, which asks dex_os_exit_held through
+ * dex_shutdown_hold_hook. */
+void dex_os_hold_exit(void) {
+    if (!__atomic_exchange_n(&dex_os_hold_installed, 1, __ATOMIC_SEQ_CST)) {
+#ifdef DEX_HAVE_EVENT_LOOP
+        dex_shutdown_hold_hook = dex_os_exit_held;
+#endif
+        int sigs[2] = { SIGTERM, SIGINT };
+        for (int i = 0; i < 2; i++) {
+            struct sigaction old;
+            if (sigaction(sigs[i], NULL, &old) == 0 && old.sa_handler == SIG_DFL) signal(sigs[i], dex_os_on_signal);
+        }
+    }
+    __atomic_add_fetch(&dex_os_holds, 1, __ATOMIC_SEQ_CST);
+}
+
+void dex_os_release_exit(void) {
+    if (__atomic_sub_fetch(&dex_os_holds, 1, __ATOMIC_SEQ_CST) <= 0 && dex_os_stop) dex_os_exit_now();
+}
+
+_Bool dex_os_stopping(void) {
+    return dex_os_stop != 0;
+}

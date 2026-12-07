@@ -17,7 +17,7 @@ struct Profile {
     age: int?
     reply: alphaTypes.Response
     boxes: Box<string>[]
-    nested: Box < string[] >
+    nested: Box<string[]>
 }
 
 fn nameOf(p: &Profile): string {

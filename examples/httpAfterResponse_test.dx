@@ -1,0 +1,65 @@
+import "http"
+import "fmt"
+import "os"
+import "time"
+
+let finished: chan long = channel(long)
+
+fn slow(req: http.HttpRequest): http.HttpResponse {
+    let queued: bool = http.afterResponse(fn(): void {
+        time.sleep(400)
+        send(finished, time.nowNs())
+    })
+    if (!queued) {
+        return http.response(500, "{\"queued\":false}", "application/json")
+    }
+
+    return http.response(200, "{\"queued\":true}", "application/json")
+}
+
+fn failing(req: http.HttpRequest): http.HttpResponse {
+    http.afterResponse(fn(): void {
+        throw Exception("work after the response failed on purpose")
+    })
+    http.afterResponse(fn(): void {
+        let marker: long = 1
+        send(finished, marker)
+    })
+    return http.response(200, "{}", "application/json")
+}
+
+fn serve(): void {
+    http.route("GET", "/slow", slow)
+    http.route("GET", "/failing", failing)
+    http.listenOn("127.0.0.1", 18431)
+}
+
+fn check(): void {
+    time.sleep(300)
+    let began: long = time.nowNs()
+    let res: http.HttpResponse = http.get("http://127.0.0.1:18431/slow")
+    let answered: long = time.nowNs()
+    assert(res.statusCode == 200)
+    assert(res.body == "{\"queued\":true}")
+    assert((answered - began) / 1000000 < 300)
+
+    let done: long = receive(finished)
+    assert(done > answered)
+    assert((done - began) / 1000000 >= 400)
+
+    let after: http.HttpResponse = http.get("http://127.0.0.1:18431/failing")
+    assert(after.statusCode == 200)
+    assert(receive(finished) == 1)
+    fmt.println("after-response work ran once each response was out")
+    // The server on the main thread never returns.
+    os.exit(0)
+}
+
+fn main(): void {
+    assert(!http.afterResponse(fn(): void {
+        fmt.println("never queued")
+    }))
+
+    spawn check()
+    serve()
+}

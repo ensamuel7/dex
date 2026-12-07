@@ -58,7 +58,7 @@ func (c *Checker) forwardCall(e *ast.CallExpr) (bool, error) {
 	if _, ok := c.structMethods[def.Name][e.Name]; !ok && genericMethodOf(def, e.Name) == nil {
 		target := flat[len(e.Module)+1:]
 		return false, fmt.Errorf("module '%s' has no function '%s', and %s() returns %s, which has no method '%s'",
-			e.Module, e.Name, target, typeName(sig.ReturnType), e.Name)
+			e.ModuleShown(), e.Name, target, typeName(sig.ReturnType), e.Name)
 	}
 	e.Recv = &ast.CallExpr{Pos: e.Pos, Module: e.Module, Name: flat[len(e.Module)+1:]}
 	e.Module = ""

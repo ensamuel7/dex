@@ -1,0 +1,20 @@
+// Imports lib by its own name, and has a local called what the test file
+// calls lib, so lib's identity cannot be the test file's alias.
+import "lib"
+
+fn bump(t: lib.Thing): lib.Thing {
+    let l: int = 1
+    return lib.make(t.name, t.n + l)
+}
+
+fn total(items: lib.Thing[]): int {
+    return lib.countAll(items)
+}
+
+fn wrap(t: lib.Thing): lib.Box<lib.Thing> {
+    return lib.boxOf(t)
+}
+
+fn labeller(t: lib.Thing): fn(): string {
+    return t.label
+}

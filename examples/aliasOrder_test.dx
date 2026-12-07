@@ -1,0 +1,38 @@
+import "fmt"
+import "modules/aliasOrder/lib" as "l"
+import "modules/aliasOrder/mid"
+import "modules/aliasOrder/swapped"
+
+// A module imported under an alias before a module that imports it by name is
+// still one module: one Thing, one Box, one countAll.
+fn unbox<T>(b: l.Box<T>): T {
+    return b.get()
+}
+
+fn main(): void {
+    let t: l.Thing = l.make("a", 1)
+    let b: l.Thing = mid.bump(t)
+    assert(b.n == 2)
+    assert(mid.total([t, b]) == 3)
+    assert(l.countAll([t, b, b]) == 5)
+
+    let boxed: l.Box<l.Thing> = mid.wrap(b)
+    assert(boxed.get().label() == "a#2")
+    assert(unbox(boxed).n == 2)
+    assert(unbox(l.boxOf("s")) == "s")
+
+    let f = b.label
+    assert(f() == "a#2")
+    let g = mid.labeller(t)
+    assert(g() == "a#1")
+
+    assert(swapped.tagged(b).text == "a#2")
+    let doubled: l.Box<l.Thing> = swapped.twice(b)
+    assert(mid.total([doubled.value]) == 4)
+
+    // A local named like lib's file: the alias still means the module.
+    let lib: int = 7
+    assert(l.make("c", lib).n == 7)
+
+    fmt.println("aliasOrder_test: all assertions passed")
+}

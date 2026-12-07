@@ -584,11 +584,13 @@ package variable so the tests fetch from local `file://` repositories.
 ## A module is a file, and its names are its own
 
 A module's **identity** — the prefix on its functions, globals and types in the
-generated C — is assigned per file by `resolve.moduleIdentities`: the name the
-file is first imported by, or `util_2`, `util_3` when a different file already
-holds it. It was the base name, shared by every file with that base name, so two
-libraries each with a `util.dx` merged and a function both declared was an error
-nobody could fix. A program with no such clash is named exactly as before.
+generated C — is assigned per file by `resolve.moduleIdentities`: the file's base
+name, or `util_2`, `util_3` when another module, a stdlib module or a non-identifier
+already holds it, or when a file importing the module under another name uses it as
+an identifier. An import's alias is only a local name, so neither an alias nor the
+order of imports changes the C symbols: two libraries each with a `util.dx` stay
+apart, and `import "…/dexqu" as "q"` cannot rename dexqu for the files that import
+it by name.
 
 The walk is depth first in import order and runs separately in every caller —
 pre-registration, resolution, the LSP — so each derives the same names.

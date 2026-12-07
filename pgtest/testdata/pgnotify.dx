@@ -1,0 +1,42 @@
+import "db"
+import "fmt"
+import "os"
+import "time"
+
+fn main(): void {
+    let dsn: string = os.env("DATABASE_URL")
+    let listener: int = db.openSingleThreaded("postgres", dsn)
+    assert(listener >= 0)
+    assert(db.exec(listener, "LISTEN dex_test_jobs") >= 0)
+
+    let began: long = time.nowNs()
+    assert(db.notification(listener, 100) == "")
+    assert((time.nowNs() - began) / 1000000 >= 90)
+
+    let shared: int = db.open("postgres", dsn)
+    assert(shared >= 0)
+    spawn {
+        time.sleep(50)
+        db.exec(shared, "NOTIFY dex_test_jobs, 'webhooks'")
+    }
+
+    began = time.nowNs()
+    assert(db.notification(listener, 5000) == "webhooks")
+    assert((time.nowNs() - began) / 1000000 < 1000)
+
+    db.exec(shared, "BEGIN")
+    db.exec(shared, "SELECT pg_notify('dex_test_jobs', 'default')")
+    assert(db.notification(listener, 200) == "")
+    db.exec(shared, "COMMIT")
+    assert(db.notification(listener, 2000) == "default")
+
+    // A shared handle can hold more than the old ceiling of 16 server connections.
+    let wide: int = db.open("postgres", dsn)
+    assert(wide >= 0)
+    let rows: int = db.query(wide, "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()")
+    assert(db.next(rows))
+    let open: long = db.col(rows, 0)
+    db.free(rows)
+    assert(open >= 24)
+    fmt.println("ok")
+}

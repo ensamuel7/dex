@@ -2508,6 +2508,8 @@ fn answerBatch(): bool {
     return true
 }</code></pre>
 {{template "funcref" (funcs "http" "afterBatch" "hold" "reply" "batchWindow")}}
+<p>Work a client should not wait for, such as telling other people about a change, can run after its response with <code>http.afterResponse</code>: on the same thread, once the response is written. Outside a handler it returns <code>false</code> and the caller runs the work itself.</p>
+{{template "funcref" (funcs "http" "afterResponse")}}
 
 <h3>Using every core</h3>
 <p>One io_uring or inline server runs handlers on one thread. To use more cores, run several copies of the process sharing one port: <code>http.listen(port, workers)</code> does it for you, and <code>http.fork</code> does it earlier, so each copy can open its own database connection after the split.</p>

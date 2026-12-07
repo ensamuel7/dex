@@ -1,0 +1,7 @@
+struct Tag {
+    text: string
+}
+
+fn tag(text: string): Tag {
+    return Tag { text: text }
+}

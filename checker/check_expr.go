@@ -965,7 +965,7 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 				sig, ok := c.funcs[prefixedName]
 				if !ok && c.isGenericFunc(prefixedName) {
 					if c.genericFuncs[prefixedName].IsPrivate {
-						return 0, c.errAt(e.Pos, "function '%s' in module '%s' is private", e.Name, e.Module)
+						return 0, c.errAt(e.Pos, "function '%s' in module '%s' is private", e.Name, e.ModuleShown())
 					}
 					// From here it is the module's template called by its flat
 					// name, which the bare-call path instantiates.
@@ -980,10 +980,10 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 					if err != nil {
 						return 0, c.errAt(e.Pos, "%s", err)
 					}
-					return 0, c.errAt(e.Pos, "undefined function '%s' in module '%s'", e.Name, e.Module)
+					return 0, c.errAt(e.Pos, "undefined function '%s' in module '%s'", e.Name, e.ModuleShown())
 				}
 				if sig.IsPrivate {
-					return 0, c.errAt(e.Pos, "function '%s' in module '%s' is private", e.Name, e.Module)
+					return 0, c.errAt(e.Pos, "function '%s' in module '%s' is private", e.Name, e.ModuleShown())
 				}
 				if err := c.bindArgs(e, sig); err != nil {
 					return 0, err
@@ -1008,7 +1008,7 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 
 			mod, ok := c.imports[e.Module]
 			if !ok {
-				return 0, c.errAt(e.Pos, "module '%s' is not imported", e.Module)
+				return 0, c.errAt(e.Pos, "module '%s' is not imported", e.ModuleShown())
 			}
 
 			if t, handled, err := c.checkStdlibCall(e, mod); handled {
@@ -1017,7 +1017,7 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 
 			funcDef, ok := mod.Funcs[e.Name]
 			if !ok {
-				return 0, c.errAt(e.Pos, "undefined function '%s' in module '%s'", e.Name, e.Module)
+				return 0, c.errAt(e.Pos, "undefined function '%s' in module '%s'", e.Name, e.ModuleShown())
 			}
 			if len(e.Args) != len(funcDef.Params) {
 				return 0, c.errAt(e.Pos, "%s.%s() takes exactly %d argument(s), got %d", e.Module, e.Name, len(funcDef.Params), len(e.Args))

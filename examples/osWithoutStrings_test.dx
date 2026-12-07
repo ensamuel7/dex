@@ -1,0 +1,11 @@
+// Imports os and writes no string anywhere: the os runtime is emitted whole,
+// so the string runtime it is written against has to come with it.
+import "os"
+
+fn check(): void {
+    assert(os.threadId() >= 0)
+}
+
+fn main(): void {
+    check()
+}

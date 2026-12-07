@@ -947,6 +947,17 @@ type CallExpr struct {
 	// Never is set by the checker when the callee is declared to return
 	// never, so the call, as a statement, ends control flow (IsNeverCall).
 	Never bool
+	// Written is the module name the file wrote when an import alias renamed
+	// Module to the module's identity, so a message names what the file says.
+	Written string
+}
+
+// ModuleShown is the module a call names as its file wrote it.
+func (e *CallExpr) ModuleShown() string {
+	if e.Written != "" {
+		return e.Written
+	}
+	return e.Module
 }
 
 // IsNeverCall reports whether a statement is a call to a function declared to

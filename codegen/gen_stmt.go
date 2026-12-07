@@ -971,8 +971,28 @@ func (g *Generator) genThrowMessage(out *strings.Builder, prefix string, msg ast
 			typeName = ast.StructName(typ)
 		}
 	}
-	out.WriteString(fmt.Sprintf("%s{ %s %s = ", prefix, g.cType(typ), tmp))
-	g.genExpr(out, msg)
+	// The message is a statement of its own: what it hoists, such as names() in
+	// `throw Exception("no " + closest(name, names()))`, is released before the
+	// longjmp rather than leaked once per throw.
+	savedPrelude, savedTemps, savedRegistered := g.stmtPrelude, g.stmtTemps, g.stmtTempsRegistered
+	g.beginStmtHoist()
+	g.stmtTempsRegistered = false
+	var value strings.Builder
+	g.genExpr(&value, msg)
+	prelude, temps, registered := g.stmtPrelude.String(), g.stmtTemps, g.stmtTempsRegistered
+	g.stmtPrelude, g.stmtTemps, g.stmtTempsRegistered = savedPrelude, savedTemps, savedRegistered
+
+	mark := ""
+	if registered {
+		mark = g.nextCleanupMark()
+	}
+
+	out.WriteString(prefix + "{ ")
+	if mark != "" {
+		out.WriteString(fmt.Sprintf("size_t %s = _dex_cleanup_top; ", mark))
+	}
+
+	out.WriteString(fmt.Sprintf("%s%s %s = %s", prelude, g.cType(typ), tmp, value.String()))
 	out.WriteString(fmt.Sprintf("; _dex_exc_stage(%s%s->data);", tmp, field))
 	if fromStruct {
 		// The remaining fields travel as bytes. The assert is here rather than
@@ -993,6 +1013,17 @@ func (g *Generator) genThrowMessage(out *strings.Builder, prefix string, msg ast
 	} else if g.isNewAlloc(msg) {
 		out.WriteString(fmt.Sprintf(" dex_release(%s);", tmp))
 	}
+
+	for i := len(temps) - 1; i >= 0; i-- {
+		var rel strings.Builder
+		g.emitReleaseVar(&rel, "", temps[i].name, temps[i].typ)
+		out.WriteString(" " + strings.ReplaceAll(strings.TrimRight(rel.String(), "\n"), "\n", " "))
+	}
+
+	if mark != "" {
+		out.WriteString(fmt.Sprintf(" _dex_cleanup_drop_to(%s);", mark))
+	}
+
 	out.WriteString(fmt.Sprintf(" _dex_throw_staged(%q); }\n", typeName))
 }
 

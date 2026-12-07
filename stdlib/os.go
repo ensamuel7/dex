@@ -42,6 +42,27 @@ func init() {
 				CName:      "dex_os_thread_id",
 				Doc:        "A number for the thread running this call, the same on every call from that thread and never shared with another while the program runs: 1 for the first thread to ask, 2 for the next. What a library keys per-thread state by, such as the database connection a request's transaction holds.",
 			},
+			"holdExit": {
+				Params:     []ast.Type{},
+				ParamNames: []string{},
+				ReturnType: ast.TypeVoid,
+				CName:      "dex_os_hold_exit",
+				Doc:        "Hold the process open while work that should finish runs, such as a queue job; release it with os.releaseExit, in a finally so a throw cannot leave it held. A SIGTERM or SIGINT that arrives while anything holds the exit marks the process stopping (os.stopping) and lets it run until the last hold is released, then it exits; after 25 seconds, or at a second signal, it exits regardless. With no hold the signal stops the process at once, as before. Works alongside an HTTP or WebSocket server, which stop accepting connections meanwhile.",
+			},
+			"releaseExit": {
+				Params:     []ast.Type{},
+				ParamNames: []string{},
+				ReturnType: ast.TypeVoid,
+				CName:      "dex_os_release_exit",
+				Doc:        "Release a hold os.holdExit took. Releasing the last one after a stop was asked for ends the process here.",
+			},
+			"stopping": {
+				Params:     []ast.Type{},
+				ParamNames: []string{},
+				ReturnType: ast.TypeBool,
+				CName:      "dex_os_stopping",
+				Doc:        "Whether a SIGTERM or SIGINT has asked the process to stop while os.holdExit held it open: a loop checks it before starting more work.",
+			},
 			// os.exec is special-cased in checker/codegen (like http.get)
 			"exec": {
 				Params:     nil, // special-cased in checker/codegen

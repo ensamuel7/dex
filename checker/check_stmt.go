@@ -72,6 +72,9 @@ func (c *Checker) checkStmt(stmt ast.Stmt, returnType ast.Type) error {
 			if err != nil {
 				return err
 			}
+			if exprType == ast.TypeVoid {
+				return c.errAt(s.Pos, "'%s' %s", s.Name, voidValueMessage(s.Value))
+			}
 			s.Type = exprType
 			if err := validateAnnotations(s.Annotations, s.Type, s.Name); err != nil {
 				return c.errAt(s.Pos, "%s", err)
@@ -758,4 +761,19 @@ func (c *Checker) checkEnumPattern(pat *ast.EnumPatternExpr, tagType ast.Type, p
 		c.define(b, fields[i])
 	}
 	return nil
+}
+
+// voidValueMessage says why a let's value is nothing it can hold.
+func voidValueMessage(e ast.Expr) string {
+	switch v := e.(type) {
+	case *ast.ReceiveExpr:
+		return "cannot hold what receive() gives: the task returns nothing, so receive() on it only waits for it to finish"
+	case *ast.CallExpr:
+		name := v.Name
+		if v.Module != "" && v.Recv == nil {
+			name = v.ModuleShown() + "." + v.Name
+		}
+		return fmt.Sprintf("cannot hold the result of %s(), which returns nothing", name)
+	}
+	return "cannot hold a value that is nothing"
 }

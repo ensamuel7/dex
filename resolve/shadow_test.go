@@ -219,10 +219,10 @@ fn compute(): int {
 	if call := fn.Params[1].DefaultValue.(*ast.CallExpr); call.Name != "d_base" {
 		t.Errorf("a function: %s", call.Name)
 	}
-	if got := ident(fn.Params[2].DefaultValue); got != "o_LIMIT" {
+	if got := ident(fn.Params[2].DefaultValue); got != "other_LIMIT" {
 		t.Errorf("another module's constant, through an alias: %s", got)
 	}
-	if call := fn.Params[3].DefaultValue.(*ast.CallExpr); call.Name != "o_compute" || call.Module != "" {
+	if call := fn.Params[3].DefaultValue.(*ast.CallExpr); call.Name != "other_compute" || call.Module != "" {
 		t.Errorf("another module's function keeps nothing for a caller's scope to capture: %q.%q", call.Module, call.Name)
 	}
 	if got := ident(fn.Params[4].DefaultValue); got != "d_WAIT" {
@@ -239,7 +239,7 @@ fn compute(): int {
 		if got := ident(params[0].DefaultValue); got != "d_WAIT" {
 			t.Errorf("a method's default: %s", got)
 		}
-		if got := ident(params[1].DefaultValue); got != "o_LIMIT" {
+		if got := ident(params[1].DefaultValue); got != "other_LIMIT" {
 			t.Errorf("a method's default naming another module: %s", got)
 		}
 		return

@@ -46,6 +46,15 @@ func (g *Generator) genWebCall(out *strings.Builder, e *ast.CallExpr) bool {
 		return true
 	}
 
+	// http.afterResponse(work) — the runtime keeps the work until the response
+	// is out and releases it after running it, so it is handed an owned reference.
+	if e.Module == "http" && e.Name == "afterResponse" {
+		out.WriteString("dex_http_after_response(")
+		g.genOwnedClosureArg(out, e.Args[0])
+		out.WriteString(")")
+		return true
+	}
+
 	if e.Module == "http" && e.Name == "lanes" {
 		out.WriteString("dex_http_lanes(")
 		g.genExpr(out, e.Args[0])

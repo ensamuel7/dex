@@ -28,6 +28,7 @@ func ExtractImportPaths(tokens []token.Token) []string {
 type ImportRef struct {
 	Path  string
 	Alias string
+	File  string
 	Line  int
 	Col   int
 }
@@ -42,7 +43,7 @@ func ExtractImports(tokens []token.Token) []ImportRef {
 		if tokens[i].Kind != token.TokenImport || tokens[i+1].Kind != token.TokenString {
 			continue
 		}
-		ref := ImportRef{Path: tokens[i+1].Value, Line: tokens[i].Line, Col: tokens[i].Col}
+		ref := ImportRef{Path: tokens[i+1].Value, File: tokens[i].File, Line: tokens[i].Line, Col: tokens[i].Col}
 		if i+3 < len(tokens) && tokens[i+2].Kind == token.TokenAs && tokens[i+3].Kind == token.TokenString {
 			ref.Alias = tokens[i+3].Value
 		}
@@ -116,11 +117,52 @@ func LocalName(ref ImportRef) string {
 	return filepath.Base(ref.Path)
 }
 
+// moduleIdentities names every user module a program reaches, by absolute
+// path. The name is the module's own — its file's base name — never the name
+// an import gives it, so the C symbols a module is generated under do not
+// depend on which file imported it first or what that file called it.
+//
+// A file that calls a module something else has its references renamed to the
+// identity, so the identity must not be a name that file already uses: a local
+// `q` in a file that imports dexqu by name is not the module that another file
+// imports as "q". A module's base name is skipped, for _2 and so on, when such
+// a file uses it, when another module already has it, or when it is not a
+// plain identifier.
 func moduleIdentities(mod *Mod, imports []ImportRef, sourceDir string) map[string]string {
-	ids := map[string]string{}
-	taken := map[string]bool{}
-	var visit func(refs []ImportRef, dir string)
-	visit = func(refs []ImportRef, dir string) {
+	type module struct {
+		abs     string
+		base    string
+		renamed []string // files that import it under another name
+	}
+	var order []*module
+	byPath := map[string]*module{}
+	names := map[string]map[string]bool{}
+	fileNames := func(file string, tokens []token.Token, refs []ImportRef) {
+		if file == "" || names[file] != nil {
+			return
+		}
+		used := map[string]bool{}
+		for _, tok := range tokens {
+			if tok.Kind == token.TokenIdent {
+				used[tok.Value] = true
+			}
+		}
+		for _, ref := range refs {
+			if stdlib.Lookup(ref.Path) != nil {
+				used[ref.Path] = true
+			}
+		}
+		names[file] = used
+	}
+	if len(imports) > 0 && imports[0].File != "" {
+		if source, err := os.ReadFile(imports[0].File); err == nil {
+			if tokens, err := lexer.New(string(source)).Tokenize(); err == nil {
+				fileNames(imports[0].File, tokens, ExtractImports(tokens))
+			}
+		}
+	}
+	var visit func(refs []ImportRef, dir, from string)
+	visit = func(refs []ImportRef, dir, from string) {
 		for _, ref := range expandedImports(mod, dir, refs) {
 			if stdlib.Lookup(ref.Path) != nil {
 				continue
@@ -133,15 +175,18 @@ func moduleIdentities(mod *Mod, imports []ImportRef, sourceDir string) map[strin
 			if err != nil {
 				continue
 			}
-			if _, seen := ids[abs]; seen {
+			m, seen := byPath[abs]
+			if !seen {
+				m = &module{abs: abs, base: identifierFor(strings.TrimSuffix(filepath.Base(abs), ".dx"))}
+				byPath[abs] = m
+				order = append(order, m)
+			}
+			if from != "" && LocalName(ref) != m.base {
+				m.renamed = append(m.renamed, from)
+			}
+			if seen {
 				continue
 			}
-			id := LocalName(ref)
-			for n := 2; taken[id]; n++ {
-				id = fmt.Sprintf("%s_%d", LocalName(ref), n)
-			}
-			ids[abs] = id
-			taken[id] = true
 			source, err := os.ReadFile(abs)
 			if err != nil {
 				continue
@@ -150,11 +195,56 @@ func moduleIdentities(mod *Mod, imports []ImportRef, sourceDir string) map[strin
 			if err != nil {
 				continue
 			}
-			visit(ExtractImports(tokens), filepath.Dir(abs))
+			sub := ExtractImports(tokens)
+			fileNames(abs, tokens, sub)
+			visit(sub, filepath.Dir(abs), abs)
 		}
 	}
-	visit(imports, sourceDir)
+	from := ""
+	if len(imports) > 0 {
+		from = imports[0].File
+	}
+	visit(imports, sourceDir, from)
+
+	ids := map[string]string{}
+	taken := map[string]bool{}
+	for _, m := range order {
+		id := m.base
+		for n := 2; !identityFree(id, m.renamed, taken, names); n++ {
+			id = fmt.Sprintf("%s_%d", m.base, n)
+		}
+		ids[m.abs] = id
+		taken[id] = true
+	}
 	return ids
+}
+
+func identityFree(id string, renamed []string, taken map[string]bool, names map[string]map[string]bool) bool {
+	if taken[id] || stdlib.Lookup(id) != nil {
+		return false
+	}
+	for _, file := range renamed {
+		if names[file][id] {
+			return false
+		}
+	}
+	tokens, err := lexer.New(id).Tokenize()
+	return err == nil && len(tokens) > 0 && tokens[0].Kind == token.TokenIdent && tokens[0].Value == id
+}
+
+// identifierFor is a file's base name as an identifier: a folder import may
+// name files such as 2024_01_create_users.dx or rate-limit.dx.
+func identifierFor(base string) string {
+	name := []byte(base)
+	for i, c := range name {
+		if !(c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') {
+			name[i] = '_'
+		}
+	}
+	if len(name) == 0 || name[0] >= '0' && name[0] <= '9' {
+		return "m_" + string(name)
+	}
+	return string(name)
 }
 
 func fileAliases(mod *Mod, refs []ImportRef, dir, file string, ids map[string]string) (map[string]string, error) {
@@ -350,7 +440,7 @@ func ResolveUserModules(program *ast.Program, sourceDir string) error {
 	refs := make([]ImportRef, 0, len(program.Imports))
 	mainFile := ""
 	for _, imp := range program.Imports {
-		refs = append(refs, ImportRef{Path: imp.Path, Alias: imp.Alias, Line: imp.Pos.Line, Col: imp.Pos.Col})
+		refs = append(refs, ImportRef{Path: imp.Path, Alias: imp.Alias, File: imp.Pos.File, Line: imp.Pos.Line, Col: imp.Pos.Col})
 		if mainFile == "" {
 			mainFile = imp.Pos.File
 		}
@@ -506,6 +596,9 @@ func renameModuleRef(expr ast.Expr, names map[string]string, visible map[string]
 		head, rest := splitModuleHead(e.Module)
 		if head != "" && visible[head] {
 			e.Module = names[head] + rest
+			if rest == "" && head != names[head] {
+				e.Written = head
+			}
 		}
 	case *ast.FieldAccessExpr:
 		if id, ok := e.Object.(*ast.Ident); ok && visible[id.Name] {

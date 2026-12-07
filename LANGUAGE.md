@@ -2424,6 +2424,9 @@ let val = receive(task)      // receive from a task handle
 let val = receive(channel)   // receive from a channel
 ```
 
+On a task that returns nothing, `receive(task)` waits for it to finish and
+gives nothing back, so it is a statement: `let x = receive(task)` is an error.
+
 ### channel
 
 Create a shared channel for many-to-one communication. Takes a type argument.
@@ -2470,6 +2473,17 @@ Use `chan` followed by an element type for explicit type annotations:
 
 ```dex
 let ch: chan int = channel(int)
+```
+
+A channel can be a struct field, so a struct can carry the channel its work reports on:
+
+```dex
+struct Worker {
+    name: string
+    wake: chan int
+}
+
+let w = Worker { name: "mail", wake: channel(int) }
 ```
 
 ### mutex
@@ -3205,6 +3219,7 @@ http.listen(8080)
 | `hold` | `hold(): int` | Take a ticket for the request this handler is serving, so the `afterBatch` hook can answer it with `reply`: handlers collect their batch's work, the hook runs it as one query and replies to each ticket before any response is sent. Returns `-1` when there is no hook, outside a handler, or a second time for the same request; answer from the handler then. A request the hook does not reply to is sent what its handler returned, so return a fallback such as a `500`. |
 | `later` | `later(): bool` | Under `uring`, run the handler serving this request again on the next pass of the loop instead of answering it now; what the handler returns this time is discarded. For work that cannot go ahead yet without blocking the loop, such as a write while another connection holds the database's write lock: the rest of the pass, and every pass until then, keeps serving other requests. The handler runs again after the next pass's new requests and before its `afterBatch` hook, so its work joins that batch. Returns `false` outside a handler, on other backends, when called twice in one run, or once the request has waited 1 second; answer from the handler then (for example by waiting for the lock). Do not combine with `hold` for the same request. |
 | `reply` | `reply(ticket: int, statusCode: int, body: string, contentType: string): void` | Answer a request `hold` took a ticket for, from the `afterBatch` hook of the batch that took it. An empty `contentType` means `application/json`. A ticket from another batch, one already answered, or a call outside the hook is ignored. |
+| `afterResponse` | `afterResponse(work: fn(): void): bool` | From inside a handler, run `work` once this request's response has been written to the socket, on the same thread. On the thread pool the worker writes the response itself and then runs the work; under `inline` and `uring` the loop thread runs it after the write (under `uring`, once the pass's sends are submitted), so slow work there holds up other connections as a slow handler would. Work runs in the order it was queued; a throw from it is printed to stderr as `[http] afterResponse work failed: ...` and goes no further. Work queued by a request whose `afterBatch` batch failed, or by a handler run that asked to run again with `later`, is dropped unrun. A request handed to a lane with `relay` is answered later, by the lane; its work runs once the pass that relayed it is submitted, not after the lane's answer. Returns `false` outside a handler — in a spawned task, a command, a test — where nothing waits on a response: run the work yourself then. |
 | `batchWindow` | `batchWindow(ms: int): void` | Under `uring`, keep a batch open until its first request has waited `ms` milliseconds (or 4,096 requests have joined), so the `afterBatch` hook serves more requests per run. Every response in the batch waits for the hook, so this adds up to `ms` to each one's latency. `0`, the default, closes a batch after every pass of the loop; at most `1000`. Call before `listen`; other backends run the hook per request and ignore it. |
 | `gzip` | `gzip(minBytes: int): void` | Compress `2xx` bodies of at least `minBytes` with gzip for clients whose `Accept-Encoding` allows it, adding `Content-Encoding: gzip` and `Vary: Accept-Encoding`. A body that would not get smaller goes out as it is; handlers return plain bodies either way. Uses libdeflate at its fastest level when it is installed at build time (`libdeflate-dev`); without it this does nothing. `0`, the default, is off. Call before `listen`. |
 | `gather` | `gather(count: int, micros: int): void` | Under `uring`, when the last pass of the loop had work, sleep until `count` completions have arrived or `micros` microseconds have passed before the next pass, instead of waking for each one. A pass then serves more requests with one round of system calls and one `afterBatch` run, which costs less CPU per request under load; each response can wait up to `micros` longer. Idle, the loop still wakes for the first event. `0`, the default, turns it off; `count` is at most `4096`, `micros` at most `100000`. Needs Linux 5.11+. Call before `listen`. |
@@ -3212,6 +3227,22 @@ http.listen(8080)
 | `relay` | `relay(lane: int, payload: string): bool` | Pass the request this handler is serving to `lane`, with `payload` as what that lane's `serve` is handed. The lane's reply is sent to the client, and the worker serves other connections meanwhile. Returns `true` when the request was passed on, and what the handler returns is then discarded; `false` under a backend other than `uring`, outside a handler, or for a lane that does not exist or has stopped, and the handler answers itself. Requests waiting on a lane that stops are answered `503`. |
 | `response` | `response(statusCode: int, body: string, contentType: string): HttpResponse` | Create an HTTP response  |
 | `responseWith` | `responseWith(statusCode: int, body: string, contentType: string, headers: string): HttpResponse` | The same, carrying extra response headers |
+
+Work after the response with `afterResponse`: the client hears its answer first, and what it does not need to wait for runs straight after on the same thread.
+
+```dex
+fn comment(req: http.HttpRequest): http.HttpResponse {
+    let saved: Comment = store(req.body)
+    let sent: bool = http.afterResponse(fn(): void {
+        notifyWatchers(saved)
+    })
+    if (!sent) {
+        notifyWatchers(saved)
+    }
+
+    return http.response(201, json.encode(saved), "application/json")
+}
+```
 
 Group commit with `afterBatch`: writes open a transaction if none is open, and the hook commits it once per batch. Reads in the same batch see those writes, and every response waits for the commit.
 
@@ -3962,6 +3993,8 @@ struct Task {
 | `free`   | `free(rows: int): void`                       | Free a result set, or finalize a statement |
 | `close`  | `close(conn: int): void`                      | Close a connection                       |
 
+A process can hold up to 128 open handles. A Postgres handle from `open` keeps a pool of server connections shared by every thread, 16 unless `DB_POOL_SIZE` says otherwise (at most 64); one from `openSingleThreaded` keeps one. Every connection counts against the server's `max_connections` (100 by default), across all processes using it.
+
 #### Building SQLite in
 
 By default a program links the system's `libsqlite3`. Setting `DEX_SQLITE` to
@@ -4099,6 +4132,7 @@ bindings, so every parameter has to be bound again.
 | `step`       | `step(stmt: int): bool`                              | Run one step; true if a row is available    |
 | `reset`      | `reset(stmt: int): void`                             | Rewind and clear bindings for a re-run      |
 | `finalize`   | `finalize(stmt: int): void`                          | Destroy the statement                       |
+| `notification` | `notification(conn: int, timeoutMs: int): string` | Wait up to `timeoutMs` for a Postgres `NOTIFY` on a channel this connection has run `LISTEN` for; its payload, or `""` when none came in time. Give the listener its own `openSingleThreaded` connection: a `LISTEN` belongs to its session and the wait holds the connection. A connection the runtime had to reopen listens to nothing until `LISTEN` runs again, so a loop runs it again after an empty wait. `""` at once for other drivers |
 | `send`       | `send(stmt: int): int`                               | Run a bound Postgres statement without waiting; returns a result handle |
 
 `bindInt` truncates past 2^31, which an id column reaches, so bind one with
@@ -4872,6 +4906,9 @@ command has `timedOut` set and an exit code of `124`, the code `timeout(1)` uses
 | `env`    | `env(name: string): string`     | Read an environment variable (empty string if unset) |
 | `exit`   | `exit(code: int): void`         | Exit the process with the given status code        |
 | `threadId` | `threadId(): int`             | A number for the calling thread, the same on every call from it and never another thread's: what per-thread state is keyed by |
+| `holdExit` | `holdExit(): void` | Hold the process open while work that should finish runs, such as a queue job; pair with `releaseExit` in a `finally`. A SIGTERM or SIGINT arriving meanwhile marks the process stopping and lets it run until the last hold is released, then it exits; after 25 seconds, or at a second signal, it exits regardless. An HTTP or WebSocket server stops accepting connections meanwhile. With no hold the signal stops the process at once |
+| `releaseExit` | `releaseExit(): void` | Release a hold; releasing the last one after a stop was asked for ends the process there |
+| `stopping` | `stopping(): bool` | Whether a SIGTERM or SIGINT has asked the process to stop while a hold kept it open: a loop checks it before taking more work |
 | `exec`   | `exec(command: string): ExecResult` | Run a shell command and return the result      |
 | `execWith` | `execWith(command: string, options: ExecOptions): ExecResult` | The same, under ExecOptions |
 | `run`    | `run(args: string[]): ExecResult` | Run a program with these arguments, with no shell |

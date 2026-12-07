@@ -81,6 +81,13 @@ func init() {
 				CName:      "",
 				Doc:        "Run hook, a fn(): bool, after a batch of handlers and before any of their responses is sent, so handlers can share one database transaction and have it committed before a client hears its request succeeded (group commit). Return true when the batch's work is durable; return false and every request in the batch is answered 500 {\"error\":\"internal server error\"} instead of what its handler returned. Under http.uring() a batch is every request one pass of the event loop served, which under load is many; with http.inline() or the thread pool it is a single request, so the guarantee holds everywhere but only io_uring batches. On the thread pool the hook runs on the worker that ran the handler. Registering twice replaces the first.",
 			},
+			"afterResponse": {
+				Params:     nil, // special codegen: function value, like afterBatch
+				ParamNames: []string{"work"},
+				ReturnType: ast.TypeBool,
+				CName:      "",
+				Doc:        "From inside a handler, run work, a fn(): void, once this request's response has been written to the socket, on the same thread: on the thread pool the worker writes the response itself and then runs it; under http.inline() and http.uring() the loop thread runs it after the write (under uring, once the pass's sends are submitted), so it holds up other connections as a handler would. Work runs in the order it was queued. A throw from it is printed to stderr and goes no further. Work queued by a request whose afterBatch batch failed, or by a handler run that asked to run again with http.later, is dropped unrun. Returns false outside a handler (in a spawned task, a command, a test), where nothing waits on a response; run the work yourself then.",
+			},
 			"batchWindow": {
 				Params:     []ast.Type{ast.TypeInt},
 				ParamNames: []string{"ms"},

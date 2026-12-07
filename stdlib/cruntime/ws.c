@@ -695,7 +695,8 @@ void dex_ws_request_drain(void) {
     /* A drain that stalls still has to end. alarm() and write() are both
      * async-signal-safe; this is the backstop for the loops below. */
     signal(SIGALRM, dex_ws_hard_exit);
-    alarm(DEX_WS_DRAIN_SECONDS);
+    unsigned prev = alarm(DEX_WS_DRAIN_SECONDS);
+    if (prev > DEX_WS_DRAIN_SECONDS) alarm(prev);
 
     int n = dex_ws_server_count;
     dex_ws_undrained = n;
@@ -705,6 +706,7 @@ void dex_ws_request_drain(void) {
     }
     /* No servers to drain: nothing will call _exit later, so do it here. */
     if (n == 0) {
+        if (dex_shutdown_hold_hook && dex_shutdown_hold_hook()) return;
         DEX_PF_FLUSH();
         _exit(0);
     }
@@ -742,6 +744,7 @@ static void dex_ws_drain_server(DexWsServer* srv) {
     /* main is blocked in the HTTP listener and has no reason of its own to
      * return, so the last loop out ends the process. */
     if (__sync_sub_and_fetch(&dex_ws_undrained, 1) <= 0) {
+        if (dex_shutdown_hold_hook && dex_shutdown_hold_hook()) return;
         DEX_PF_FLUSH();
         _exit(0);
     }

@@ -186,7 +186,12 @@ func (g *Generator) genReturnStmt(out *strings.Builder, s *ast.ReturnStmt, prefi
 				// the caller instead of freeing what we are about to hand back.
 				exceptVar := ""
 				if ast.IsStructType(retType) {
-					if ident, ok := s.Value.(*ast.Ident); ok && g.isScopeVar(ident.Name) {
+					if sv := g.returnedScopeVar(s.Value); sv != nil && ast.IsOptionalType(sv.typ) {
+						// `return found` after `if (found != null)`: the local is
+						// a box the caller never sees, so it is released with the
+						// rest and the copy takes its own references to the fields.
+						g.emitRetainBorrowedStructFields(out, prefix, "_ret_tmp", retType)
+					} else if ident, ok := s.Value.(*ast.Ident); ok && g.isScopeVar(ident.Name) {
 						// `return m` — leave m's fields alone; the caller owns them now.
 						exceptVar = ident.Name
 					} else if _, ok := s.Value.(*ast.Ident); ok {
@@ -281,4 +286,13 @@ func (g *Generator) genReturnStmt(out *strings.Builder, s *ast.ReturnStmt, prefi
 		}
 	}
 
+}
+
+func (g *Generator) returnedScopeVar(value ast.Expr) *scopeVar {
+	ident, ok := value.(*ast.Ident)
+	if !ok {
+		return nil
+	}
+
+	return g.lookupScopeVar(ident.Name)
 }

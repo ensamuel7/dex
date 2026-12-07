@@ -72,6 +72,18 @@ func (g *Generator) Generate(program *ast.Program) string {
 			// even for a program that never writes an array itself.
 			g.usesArray = true
 		}
+		// A module runtime is emitted whole, so whatever runtime it is written
+		// against has to exist even when the program itself never touches it:
+		// importing os and calling os.exit alone referenced an undeclared
+		// DexString, through ExecResult and the runtime's own helpers.
+		if m := stdlib.Lookup(imp.Path); m != nil {
+			if strings.Contains(m.CRuntime, "DexString") || moduleTypesHoldStrings(m) {
+				g.usesString = true
+			}
+			if strings.Contains(m.CRuntime, "DexArray") {
+				g.usesArray = true
+			}
+		}
 		if imp.Path == "crypto" {
 			// bcryptVerifyAll takes and returns arrays, and the crypto runtime is
 			// emitted whole, so it needs the array runtime as db's does: a
@@ -812,4 +824,15 @@ func constInitializer(expr ast.Expr) (string, bool) {
 		return "-" + inner, true
 	}
 	return "", false
+}
+
+func moduleTypesHoldStrings(m *stdlib.Module) bool {
+	for _, t := range m.Types {
+		for _, f := range t.Fields {
+			if f.Type == ast.TypeString {
+				return true
+			}
+		}
+	}
+	return false
 }

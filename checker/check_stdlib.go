@@ -190,6 +190,22 @@ func (c *Checker) checkStdlibCall(e *ast.CallExpr, mod *stdlib.Module) (ast.Type
 		return ast.TypeVoid, true, nil
 	}
 
+	// Special case: http.afterResponse(work) — any function value taking and
+	// returning nothing, so work can carry what it needs as a closure.
+	if e.Module == "http" && e.Name == "afterResponse" {
+		if len(e.Args) != 1 {
+			return 0, true, c.errAt(e.Pos, "http.afterResponse() takes exactly 1 argument, got %d", len(e.Args))
+		}
+		workType, err := c.checkExpr(e.Args[0])
+		if err != nil {
+			return 0, true, err
+		}
+		if !ast.IsFuncType(workType) || len(ast.FuncTypeParams(workType)) != 0 || ast.FuncTypeReturn(workType) != ast.TypeVoid {
+			return 0, true, c.errAt(e.Pos, "http.afterResponse() argument must be a fn(): void, got %s", typeName(workType))
+		}
+		return ast.TypeBool, true, nil
+	}
+
 	if e.Module == "http" && e.Name == "lanes" {
 		if len(e.Args) != 2 {
 			return 0, true, c.errAt(e.Pos, "http.lanes() takes exactly 2 arguments, got %d", len(e.Args))

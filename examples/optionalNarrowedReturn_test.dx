@@ -1,0 +1,100 @@
+import "fmt"
+
+struct Counter {
+    id: long
+    hits: long
+}
+
+struct Named {
+    id: long
+    name: string
+    tags: string[]
+}
+
+struct Holder {
+    kept: Named?
+}
+
+struct Rows<T> {
+    items: T[]
+
+    fn first(): T? {
+        if (items.len() == 0) {
+            return null
+        }
+
+        return items[0]
+    }
+
+    fn firstOrFail(): T throws Exception {
+        let found: T? = first()
+        if (found != null) {
+            return found
+        }
+
+        throw Exception("none")
+    }
+}
+
+fn pick(items: Named[]): Named? {
+    if (items.len() == 0) {
+        return null
+    }
+
+    return items[0]
+}
+
+// The narrowed local is a box the caller never sees: returning its value has to free the box and give the copy
+// its own references.
+fn pickOrFail(items: Named[]): Named throws Exception {
+    let found: Named? = pick(items)
+    if (found != null) {
+        return found
+    }
+
+    throw Exception("none")
+}
+
+// The box has a second owner here, so its fields must survive both the return and the holder.
+fn shared(h: &Holder, items: Named[]): Named throws Exception {
+    let found: Named? = pick(items)
+    h.kept = found
+    if (found != null) {
+        return found
+    }
+
+    throw Exception("none")
+}
+
+fn main(): void throws Exception {
+    let counters: Rows<Counter> = Rows<Counter> { items: [Counter { id: 1, hits: 2 }] }
+    for (let i: int = 0; i < 200; i++) {
+        assert(counters.firstOrFail().hits == 2)
+    }
+
+    let named: Named[] = [Named { id: 7, name: "n" + "x", tags: ["a" + "b"] }]
+    let rows: Rows<Named> = Rows<Named> { items: named }
+    for (let i: int = 0; i < 200; i++) {
+        let a: Named = rows.firstOrFail()
+        let b: Named = pickOrFail(named)
+        assert(a.name == "nx" && b.tags[0] == "ab")
+    }
+
+    let h: Holder = Holder { kept: null }
+    let c: Named = shared(h, named)
+    let k: Named? = h.kept
+    assert(c.name == "nx")
+    if (k != null) {
+        assert(k.tags[0] == "ab")
+    }
+
+    try {
+        let none: Named[] = []
+        pickOrFail(none)
+        assert(false)
+    } catch (e: Exception) {
+        assert(e.message == "none")
+    }
+
+    fmt.println("ok")
+}

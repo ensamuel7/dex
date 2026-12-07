@@ -70,18 +70,84 @@ fn run(): int { return util.make() }
 	for _, fn := range program.Functions {
 		names[fn.Name] = true
 	}
-	for _, want := range []string{"util_make", "util_2_make", "front_run", "bfront_run"} {
+	for _, want := range []string{"util_make", "util_2_make", "front_run", "front_2_run"} {
 		if !names[want] {
 			t.Errorf("no function %s; have %v", want, names)
 		}
 	}
 	for _, fn := range program.Functions {
-		if fn.Name != "bfront_run" {
+		if fn.Name != "front_2_run" {
 			continue
 		}
 		ret := fn.Body[0].(*ast.ReturnStmt).Value.(*ast.CallExpr)
 		if ret.Module != "util_2" {
 			t.Errorf("bfront.run calls %s.make, want util_2.make", ret.Module)
+		}
+	}
+}
+
+// A module is named after its file whatever an import calls it, so importing
+// it under an alias ahead of a module that imports it by name changes nothing.
+func TestAnAliasDoesNotNameTheModule(t *testing.T) {
+	for _, order := range []string{
+		"import \"lib\" as \"l\"\nimport \"mid\"\n",
+		"import \"mid\"\nimport \"lib\" as \"l\"\n",
+	} {
+		program, err := resolveProject(t, map[string]string{
+			"main.dx": order + `fn main(): void {
+    let n: int = mid.run(l.make())
+}
+`,
+			"mid.dx": `import "lib"
+fn run(x: int): int {
+    let l: int[] = [x]
+    return lib.make() + l[0]
+}
+`,
+			"lib.dx": `fn make(): int { return 1 }
+`,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		names := map[string]bool{}
+		for _, fn := range program.Functions {
+			names[fn.Name] = true
+		}
+		if !names["lib_make"] || names["l_make"] {
+			t.Errorf("%q: functions %v, want lib_make", order, names)
+		}
+		if program.ModuleAliases["l"] != "lib" {
+			t.Errorf("%q: main's aliases %v, want l -> lib", order, program.ModuleAliases)
+		}
+	}
+}
+
+// A file that calls a module something else has its references renamed to the
+// module's identity, so the identity skips a name that file already uses.
+func TestAModuleIdentitySkipsANameItsImporterUses(t *testing.T) {
+	program, err := resolveProject(t, map[string]string{
+		"main.dx": `import "lib" as "l"
+fn main(): void {
+    let lib: int = l.make()
+}
+`,
+		"lib.dx": `fn make(): int { return 1 }
+`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if program.ModuleAliases["l"] != "lib_2" {
+		t.Fatalf("main's aliases %v, want l -> lib_2", program.ModuleAliases)
+	}
+	for _, fn := range program.Functions {
+		if fn.Name != "main" {
+			continue
+		}
+		call := fn.Body[0].(*ast.LetStmt).Value.(*ast.CallExpr)
+		if call.Module != "lib_2" || call.Written != "l" {
+			t.Errorf("l.make() became %s.make (written %q), want lib_2.make written l", call.Module, call.Written)
 		}
 	}
 }
@@ -204,11 +270,11 @@ fn main(): void {}
 	for _, gl := range program.GlobalLets {
 		order = append(order, gl.Name)
 	}
-	if len(order) != 2 || order[0] != "c_LIMIT" || order[1] != "TOP" {
+	if len(order) != 2 || order[0] != "consts_LIMIT" || order[1] != "TOP" {
 		t.Fatalf("globals in order %v, want the module's constant first", order)
 	}
-	if bin, ok := program.GlobalLets[1].Value.(*ast.BinaryExpr); !ok || bin.Left.(*ast.Ident).Name != "c_LIMIT" {
-		t.Errorf("TOP's initialiser does not read c_LIMIT: %#v", program.GlobalLets[1].Value)
+	if bin, ok := program.GlobalLets[1].Value.(*ast.BinaryExpr); !ok || bin.Left.(*ast.Ident).Name != "consts_LIMIT" {
+		t.Errorf("TOP's initialiser does not read consts_LIMIT: %#v", program.GlobalLets[1].Value)
 	}
 }
 

@@ -1,0 +1,11 @@
+// Calls lib "other" and the other module "lib".
+import "lib" as "other"
+import "other" as "lib"
+
+fn tagged(t: other.Thing): lib.Tag {
+    return lib.tag(t.label())
+}
+
+fn twice(t: other.Thing): other.Box<other.Thing> {
+    return other.boxOf(other.make(t.name, t.n * 2))
+}

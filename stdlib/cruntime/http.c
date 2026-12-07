@@ -940,12 +940,89 @@ void dex_route_not_found(DexClosure* handler) {
 /* Worker function: run handler, build response, enqueue for event loop */
 static __thread DexHttpConn* dex_http_running = NULL;
 
+/* http.afterResponse: work a handler leaves for once its response has gone
+ * out. It runs on the thread that ran the handler, so it is kept per thread:
+ * on the pool the worker writes the response itself and then runs it, under
+ * inline the loop thread runs it after the write, and under uring after the
+ * pass's sends are submitted. */
+typedef void (*dex_http_after_fn)(void* env);
+static __thread DexClosure** dex_http_after = NULL;
+static __thread int dex_http_after_len = 0;
+static __thread int dex_http_after_cap = 0;
+static __thread int dex_http_in_handler = 0;
+
+/* The work arrives owned. Outside a handler there is no response to wait
+ * for, so it is refused and the caller runs it now. */
+_Bool dex_http_after_response(DexClosure* work) {
+    if (!dex_http_in_handler || !work) {
+        if (work) dex_release(work);
+        return 0;
+    }
+    if (dex_http_after_len == dex_http_after_cap) {
+        int cap = dex_http_after_cap ? dex_http_after_cap * 2 : 8;
+        DexClosure** grown = (DexClosure**)dex_xrealloc(dex_http_after, (size_t)cap * sizeof(DexClosure*));
+        dex_http_after = grown;
+        dex_http_after_cap = cap;
+    }
+    dex_http_after[dex_http_after_len++] = work;
+    return 1;
+}
+
+/* Work queued from index from on is dropped unrun: its request was answered
+ * 500 by a failed batch, or its handler asked to run again (http.later). */
+static void dex_http_after_drop(int from) {
+    for (int i = from; i < dex_http_after_len; i++) dex_release(dex_http_after[i]);
+    if (from < dex_http_after_len) dex_http_after_len = from;
+}
+
+/* A throw from the work is reported and goes no further: nothing above it on
+ * this thread is waiting for an answer, and the loop must keep serving. */
+static void dex_http_after_call(DexClosure* w) {
+#ifdef DEX_SETJMP
+    size_t mark = _dex_cleanup_top;
+    size_t defer_mark = _dex_defer_top;
+    int thrown = 0;
+    _dex_exc_push_frame();
+    if (DEX_SETJMP(_dex_exc_stack[_dex_exc_top].env) == 0) {
+        _dex_exc_stack[_dex_exc_top].active = 0;
+        ((dex_http_after_fn)w->fn)(w->env);
+        _dex_cleanup_drop_to(mark);
+    } else {
+        _dex_defer_run_to(defer_mark);
+        _dex_cleanup_unwind_to(mark);
+        thrown = 1;
+    }
+    _dex_exc_top--;
+    if (thrown) {
+        const char* msg = _dex_exc_stack[_dex_exc_top + 1].message;
+        fprintf(stderr, "[http] afterResponse work failed: %s\n", msg ? msg : "");
+        fflush(stderr);
+    }
+#else
+    ((dex_http_after_fn)w->fn)(w->env);
+#endif
+}
+
+static void dex_http_after_run(void) {
+    for (int i = 0; i < dex_http_after_len; i++) {
+        DexClosure* w = dex_http_after[i];
+        dex_http_after[i] = NULL;
+        dex_http_after_call(w);
+        dex_release(w);
+    }
+    dex_http_after_len = 0;
+}
+
 static void dex_http_run_handler_body(DexHttpConn* conn);
 
 static void dex_http_run_handler(DexHttpConn* conn) {
+    int mark = dex_http_after_len;
     dex_http_running = conn;
+    dex_http_in_handler = 1;
     dex_http_run_handler_body(conn);
+    dex_http_in_handler = 0;
     dex_http_running = NULL;
+    if (conn->later) dex_http_after_drop(mark);
 }
 
 static void dex_http_run_handler_body(DexHttpConn* conn) {
@@ -1544,21 +1621,39 @@ void dex_http_lanes(int count, DexClosure* serve) {
 }
 #endif
 
-/* The one-request batch of the epoll and pool paths. */
+/* The one-request batch of the epoll and pool paths. A failed batch's
+ * after-response work is dropped with its answer. */
 static void dex_http_after_one(DexHttpConn* conn) {
     if (!dex_http_after_batch) return;
-    if (!dex_http_run_batch_hook()) dex_http_answer_batch_failed(conn);
+    if (!dex_http_run_batch_hook()) {
+        dex_http_answer_batch_failed(conn);
+        dex_http_after_drop(0);
+    }
+}
+
+/* The worker owns a dispatched connection's socket (the loop stopped watching
+ * it), so it can write the response itself. As much as the socket takes now
+ * goes out; the loop sends any rest and takes the connection back as usual. */
+static void dex_http_write_now(DexHttpConn* conn) {
+    while (conn->write_pos < conn->write_len) {
+        ssize_t w = write(conn->fd, conn->write_buf + conn->write_pos, (size_t)(conn->write_len - conn->write_pos));
+        if (w <= 0) return;
+        conn->write_pos += (int)w;
+    }
 }
 
 static void dex_http_worker_func(void* arg) {
     DexHttpConn* conn = (DexHttpConn*)arg;
     dex_http_run_handler(conn);
     dex_http_after_one(conn);
+    int after = dex_http_after_len > 0;
+    if (after) dex_http_write_now(conn);
     pthread_mutex_lock(&dex_http_completed_mutex);
     conn->next = dex_http_completed_head;
     dex_http_completed_head = conn;
     pthread_mutex_unlock(&dex_http_completed_mutex);
     dex_notify_pipe_signal(&dex_http_notify);
+    if (after) dex_http_after_run();
 }
 
 static void dex_http_flush_inline(DexHttpConn* conn) {
@@ -2457,6 +2552,7 @@ static void dex_uring_finish_pass(void) {
     dex_uring_pass_count = 0;
     dex_uring_pass_head = NULL;
     _Bool ok = dex_http_run_batch_hook();
+    if (!ok) dex_http_after_drop(0);
     while (c) {
         DexHttpConn* next = c->next;
         c->next = NULL;
@@ -2881,6 +2977,15 @@ static int dex_http_uring_run(int server_fd, int port) {
         if (dex_uring_later_head) dex_uring_run_later();
         dex_uring_finish_pass();
         dex_lane_flush();
+        /* After-response work waits while a batch window holds responses back,
+         * and otherwise runs once the pass's sends are with the kernel. */
+        if (dex_http_after_len && !dex_uring_pass_head) {
+            for (int i = 0; i < dex_uring_count; i++) {
+                DexUring* u = &dex_urings[i].u;
+                if (u->local_tail != __atomic_load_n(u->sq_head, __ATOMIC_ACQUIRE)) dex_uring_enter(u, 0, 0);
+            }
+            dex_http_after_run();
+        }
     }
 }
 
@@ -2991,13 +3096,28 @@ static void dex_http_resume_accepting(void) {
     dex_http_accepting = 1;
 }
 
+static volatile sig_atomic_t dex_http_signals = 0;
+
 static void dex_shutdown_handler(int sig) {
     (void)sig;
+    /* A second signal stops the process whatever still holds it. */
+    if (dex_http_signals++ > 0) {
+        DEX_PF_FLUSH();
+        _exit(0);
+    }
     for (int i = 0; i < dex_worker_count; i++) {
         if (dex_worker_pids[i] > 0) kill(dex_worker_pids[i], SIGTERM);
     }
     for (int k = 0; k < dex_http_listen_count; k++) close(dex_http_listen_fds[k]);
     if (dex_server_fd >= 0) close(dex_server_fd);
+    dex_http_listen_count = 0;
+    dex_server_fd = -1;
+    /* Work holding the exit (os.holdExit) ends the process when it is done;
+     * the loop carries on with the connections it has until then. */
+    if (dex_shutdown_hold_hook && dex_shutdown_hold_hook()) {
+        if (dex_shutdown_drain_hook) dex_shutdown_drain_hook();
+        return;
+    }
     /* This handler may have displaced the WebSocket listener's — they install
      * one each and the last to start wins. Exiting here would drop every
      * user without a close frame and without its disconnect handler running,
@@ -3240,6 +3360,7 @@ static void dex_listen_on(const char* host, int port) {
                             dex_http_run_handler(conn);
                             dex_http_after_one(conn);
                             dex_http_flush_inline(conn);
+                            dex_http_after_run();
                             continue;
                         }
                         conn->state = HTTP_DISPATCHED;

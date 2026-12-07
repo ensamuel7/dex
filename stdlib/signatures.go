@@ -103,6 +103,8 @@ func SpecialSignature(moduleName, funcName string, fd *FuncDef) (params, ret str
 			return "handler: fn", "void", true
 		case "afterBatch":
 			return "hook: fn(): bool", "void", true
+		case "afterResponse":
+			return "work: fn(): void", "bool", true
 		case "lanes":
 			return "count: int, serve: fn(lane: int, payloads: string[]): void", "void", true
 		case "response":

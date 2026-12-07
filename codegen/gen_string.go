@@ -491,6 +491,13 @@ func (g *Generator) isStringExpr(expr ast.Expr) bool {
 				return false
 			}
 		}
+		// A user module's function, as typeOfExpr finds it. Missing it made
+		// `str.plain(1) == str.plain(1)` compare the two pointers and leak both.
+		if e.Module != "" && g.userModules[e.Module] {
+			if fn, ok := g.funcs[e.Module+"_"+e.Name]; ok {
+				return fn.ReturnType == ast.TypeString
+			}
+		}
 		// Check stdlib functions
 		if e.Module != "" {
 			funcDef, ok := g.lookupFunc(e.Module, e.Name)

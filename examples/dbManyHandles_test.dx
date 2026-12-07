@@ -1,0 +1,25 @@
+import "db"
+import "fmt"
+
+fn main(): void {
+    // Enough handles for a pool of one connection per handle, well past 16.
+    let handles: int[] = []
+    for (let i: int = 0; i < 100; i++) {
+        let h: int = db.openSingleThreaded("sqlite", ":memory:")
+        assert(h >= 0)
+        handles.push(h)
+    }
+
+    foreach (handles as h) {
+        assert(db.exec(h, "CREATE TABLE t (v INTEGER)") >= 0)
+    }
+
+    db.close(handles[50])
+    let again: int = db.openSingleThreaded("sqlite", ":memory:")
+    assert(again == handles[50])
+    assert(db.exec(again, "CREATE TABLE t (v INTEGER)") >= 0)
+
+    // An index never opened fails as a closed handle does.
+    assert(db.exec(127, "SELECT 1") == -1)
+    fmt.println("one hundred handles open")
+}

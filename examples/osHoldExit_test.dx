@@ -1,0 +1,16 @@
+import "fmt"
+import "os"
+import "time"
+
+fn main(): void {
+    assert(!os.stopping())
+    os.holdExit()
+    // The shell's parent is this process.
+    os.exec("kill -TERM $PPID")
+    time.sleep(100)
+    assert(os.stopping())
+    fmt.println("a stop waits for the work holding it")
+    os.releaseExit()
+    // Releasing the last hold after the stop ends the process here.
+    assert(false)
+}

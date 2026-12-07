@@ -1,0 +1,54 @@
+import "http"
+import "fmt"
+import "os"
+import "str"
+import "time"
+
+let lock: mutex = mutex
+let done: int = 0
+
+fn work(req: http.HttpRequest): http.HttpResponse {
+    http.afterResponse(fn(): void {
+        time.sleep(300)
+        lock.lock()
+        done = done + 1
+        lock.unlock()
+    })
+    return http.response(200, "{\"queued\":true}", "application/json")
+}
+
+fn failing(req: http.HttpRequest): http.HttpResponse {
+    http.afterResponse(fn(): void {
+        throw Exception("after-response failure " + req.path)
+    })
+    http.afterResponse(fn(): void {
+        lock.lock()
+        done = done + 1
+        lock.unlock()
+    })
+    return http.response(200, "{}", "application/json")
+}
+
+fn count(req: http.HttpRequest): http.HttpResponse {
+    lock.lock()
+    let n: int = done
+    lock.unlock()
+    return http.response(200, "${n}", "text/plain")
+}
+
+fn main(): void {
+    http.route("GET", "/work", work)
+    http.route("GET", "/failing", failing)
+    http.route("GET", "/count", count)
+    let mode: string = os.env("MODE")
+    if (mode == "uring") {
+        http.uring()
+    }
+
+    if (mode == "inline") {
+        http.inline()
+    }
+
+    fmt.println("after-response test server")
+    http.listenOn("127.0.0.1", str.toInt(os.env("PORT")), 1)
+}

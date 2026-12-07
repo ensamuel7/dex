@@ -1,0 +1,16 @@
+import "fmt"
+import "modules/coll"
+import "modules/coll" as "Coll"
+
+// Two calls to a module's string function compare by contents, and both results are released.
+fn main(): void {
+    for (let i: int = 0; i < 100; i++) {
+        assert(coll.label(1) == coll.label(1))
+        assert(coll.label(1) != coll.label(2))
+        assert(Coll.label(3) == Coll.label(3))
+        let same: bool = coll.label(4) == Coll.label(4)
+        assert(same)
+    }
+
+    fmt.println("ok")
+}

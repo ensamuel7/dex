@@ -2924,3 +2924,30 @@ fn main(): void { f(1) }`, "'x' is already declared in this scope")
  if (v > 0) { let v: int = 2 } }`)
 	mustCheck(t, `fn main(): void { let a, b: int = 0 }`)
 }
+
+func TestLetOfNothingIsAnError(t *testing.T) {
+	mustFail(t, `
+fn work(): void {}
+fn main(): void {
+    let x = work()
+}
+`, "'x' cannot hold the result of work(), which returns nothing")
+	mustFail(t, `
+fn work(): void {}
+fn main(): void {
+    let h = spawn work()
+    let x = receive(h)
+}
+`, "the task returns nothing, so receive() on it only waits for it to finish")
+	mustCheck(t, `
+fn work(): void {}
+fn main(): void {
+    let h = spawn work()
+    receive(h)
+    let b = spawn {
+        work()
+    }
+    receive(b)
+}
+`)
+}

@@ -434,6 +434,14 @@ func (g *Generator) genExpr(out *strings.Builder, expr ast.Expr) {
 		} else {
 			elemType = ast.TypeInt
 		}
+		if elemType == ast.TypeVoid {
+			// A task that returns nothing sends a placeholder when it finishes,
+			// so receiving on it waits for it and yields nothing.
+			out.WriteString("({ int _recv_tmp; dex_chan_recv(")
+			g.genExpr(out, e.Source)
+			out.WriteString(", &_recv_tmp); (void)_recv_tmp; })")
+			break
+		}
 		ctyp := g.cType(elemType)
 		// This is for nested expressions. For let statements, genStmt handles it specially.
 		out.WriteString(fmt.Sprintf("({ %s _recv_tmp; dex_chan_recv(", ctyp))

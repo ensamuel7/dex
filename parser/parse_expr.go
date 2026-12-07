@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -126,16 +127,26 @@ func (p *Parser) parseUnary() (ast.Expr, error) {
 	return p.parsePrimary()
 }
 
-// moduleEnum resolves module.Enum to the enum's registered name. An enum
+// moduleEnum resolves module.Enum.Variant's enum to its registered name. An enum
 // declared in a module registers under it, so the module segment is what tells
 // two modules' `Kind` apart; a stdlib module's enums are registered bare and are
-// accepted either way.
-func (p *Parser) moduleEnum(module, enum string) (string, bool) {
+// accepted either way, but only after the name of an import, since `c.Mode.len()`
+// on a local `c` with a field `Mode` must not become an enum `Mode`. A variant
+// the enum is known not to have is not one either.
+func (p *Parser) moduleEnum(module, enum, variant string) (string, bool) {
 	name := ast.QualifiedStructName(p.moduleIdentity(module), enum)
 	if !p.enumNames[name] {
+		if !p.importNames[module] || !p.enumNames[enum] {
+			return "", false
+		}
 		name = enum
 	}
-	return name, p.enumNames[name]
+	if t, ok := ast.LookupEnumType(name); ok {
+		if def := ast.GetEnumDef(t); def != nil && len(def.Variants) > 0 && !slices.Contains(def.Variants, variant) {
+			return "", false
+		}
+	}
+	return name, true
 }
 
 // parsePostfix consumes trailing index, field-access and method-call operators
@@ -489,7 +500,7 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 				// does not exist, so the enum check below handles it instead, as
 				// it already does for a variant with no payload.
 				if len(members) == 1 && p.check(token.TokenLParen) {
-					if _, isEnum := p.moduleEnum(name, members[0]); isEnum {
+					if _, isEnum := p.moduleEnum(name, members[0], nextMember); isEnum {
 						members = append(members, nextMember)
 						break
 					}
@@ -524,7 +535,7 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 			// members is the only shape this can take; a longer chain is a
 			// field access.
 			if len(members) == 2 {
-				if enumName, isEnum := p.moduleEnum(name, members[0]); isEnum {
+				if enumName, isEnum := p.moduleEnum(name, members[0], members[1]); isEnum {
 					enumType, _ := ast.LookupEnumType(enumName)
 					if args, ok, err := p.parseEnumCtorArgs(); err != nil {
 						return nil, err

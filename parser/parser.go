@@ -41,6 +41,9 @@ type Parser struct {
 	// makes one ambiguous. nil, for a file parsed without its imports
 	// resolved, leaves every candidate in scope.
 	imports map[string]bool
+	// importNames is the name each of this file's imports is used by: its
+	// alias, or the last segment of its path.
+	importNames map[string]bool
 	// Generic templates captured as tokens, by name, and the substitution in
 	// force while one is being re-parsed for an instantiation. Both are shared
 	// with a child parser so a template can instantiate another one.
@@ -404,6 +407,14 @@ func (p *Parser) Parse() (program *ast.Program, errs []error) {
 			p.advance()
 		}
 		program.Imports = append(program.Imports, ast.Import{Pos: importPos, Path: path, Alias: alias})
+		used := alias
+		if used == "" {
+			used = strings.TrimSuffix(path[strings.LastIndexByte(path, '/')+1:], ".dx")
+		}
+		if p.importNames == nil {
+			p.importNames = map[string]bool{}
+		}
+		p.importNames[used] = true
 		p.match(token.TokenSemicolon) // optional trailing semicolon
 	}
 

@@ -289,6 +289,7 @@ func (p *Parser) childParser(decl *ast.GenericDecl, sub genericSubst) *Parser {
 	child.localAliases = p.localAliases
 	child.moduleAliases = p.moduleAliases
 	child.imports = p.imports
+	child.importNames = p.importNames
 	child.module = decl.Module
 	child.subst = sub
 	return child
@@ -304,6 +305,13 @@ func (p *Parser) readAs(scope *ast.ModuleScope) {
 	}
 	p.moduleAliases = scope.Aliases
 	p.imports = scope.Imports
+	p.importNames = map[string]bool{}
+	for name := range scope.Imports {
+		p.importNames[name] = true
+	}
+	for name := range scope.Aliases {
+		p.importNames[name] = true
+	}
 	// Added to the shared map rather than a copy: an instantiation this makes
 	// has to be seen by the next one, or a struct both name is built twice.
 	for _, name := range scope.StdTypes {

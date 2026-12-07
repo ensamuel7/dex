@@ -91,3 +91,33 @@ func TestModuleEnumVariantWithAPayloadIsAConstructor(t *testing.T) {
 		t.Errorf("cfg.limits.max(3) parsed as %#v", body[1].(*ast.LetStmt).Value)
 	}
 }
+
+// A field named like an enum is still a field: c.Mode.len() on a struct with a
+// string field Mode calls len on it, even with an enum Mode in scope.
+func TestFieldNamedLikeAnEnumIsNotAVariant(t *testing.T) {
+	src := `enum Mode {
+    Fast
+    Slow(int)
+}
+struct Cfg {
+    Mode: string
+}
+fn main(): void {
+    let c: Cfg = Cfg { Mode: "x" }
+    let n: int = c.Mode.len()
+}
+`
+	tokens, err := lexer.New(src).Tokenize()
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, errs := New(tokens).Parse()
+	if len(errs) > 0 {
+		t.Fatal(errs[0])
+	}
+	body := prog.Functions[0].Body
+	call, ok := body[1].(*ast.LetStmt).Value.(*ast.CallExpr)
+	if !ok || call.Module != "c.Mode" || call.Name != "len" {
+		t.Errorf("c.Mode.len() parsed as %#v", body[1].(*ast.LetStmt).Value)
+	}
+}

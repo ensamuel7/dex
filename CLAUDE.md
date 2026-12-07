@@ -673,8 +673,11 @@ which is the only place that knows which file it is reading:
 A payload variant written `mod.Enum.Variant(args)` is a dotted call the chain
 loop in `parse_expr.go` would read as a method `Variant` on `mod.Enum`;
 `moduleEnum` checks whether the first two segments name a module's enum
-(through the file's aliases) and keeps the third in the chain, so the enum
-constructor path builds it, as a value and as a `case` pattern.
+(through the file's aliases) and the third is one of its variants, and keeps the
+third in the chain, so the enum constructor path builds it, as a value and as a
+`case` pattern. The bare enum name a stdlib module's enums register under is
+tried only after an import's name (`importNames`): `c.Mode.len()` on a local
+with a field `Mode` stays a call while an enum `Mode` is in scope.
 
 A bare reference still reaches a module imported only indirectly, as it always
 could. Narrowing that to direct imports would be defensible but would break

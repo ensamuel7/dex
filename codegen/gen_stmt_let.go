@@ -7,14 +7,10 @@ import (
 	"github.com/ensamuel7/dex/ast"
 )
 
-// genLetStmt emits a variable declaration. Most of the length is the special
-// cases: literals that take their type from the declaration, and the several
-// container kinds that are built rather than assigned.
 // registerContainerReceiver records a variable that holds an array or a struct,
 // which is how a method call on it is dispatched. An optional one is recorded
-// under its inner type, which is what it is once a null check narrows it. Only a
-// `let` did that, so `xs.len()` on a narrowed `int[]?` parameter, lambda
-// parameter or capture compiled to a call to a C function named `len`.
+// under its inner type, which is what it is once a null check narrows it, or
+// `xs.len()` on it compiles to a call to a C function named `len`.
 func (g *Generator) registerContainerReceiver(name string, typ ast.Type) {
 	if ast.IsOptionalType(typ) {
 		typ = ast.OptionalInnerType(typ)
@@ -27,6 +23,9 @@ func (g *Generator) registerContainerReceiver(name string, typ ast.Type) {
 	}
 }
 
+// genLetStmt emits a variable declaration. Most of the length is the special
+// cases: literals that take their type from the declaration, and the several
+// container kinds that are built rather than assigned.
 func (g *Generator) genLetStmt(out *strings.Builder, s *ast.LetStmt, prefix string, indent int) {
 	// Expand multi-declaration into individual let statements
 	if len(s.Names) > 0 {

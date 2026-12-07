@@ -1029,8 +1029,7 @@ Codegen picks a method's receiver path by looking the name up in `arrVars` and
 inner type, or a method on it after narrowing comes out as `len()`.
 `registerContainerReceiver` does that, and every site that binds a name calls
 it: a `let`, a function parameter, a lambda parameter, and a spawn's captures.
-A capturing lambda builds its own maps in `genLambda`'s `register`, which
-unwraps the optional the same way. `examples/narrowedReceivers_test.dx`.
+A capturing lambda builds fresh maps, and its `register` calls it too. `examples/narrowedReceivers_test.dx`.
 
 ## Maps reject what they cannot represent
 

@@ -180,24 +180,14 @@ func (g *Generator) genLambdaExpr(out *strings.Builder, e *ast.LambdaExpr) {
 
 		newVarTypes := make(map[string]ast.Type)
 		newStrVars := make(map[string]bool)
-		newArrVars := make(map[string]ast.Type)
-		newStructVars := make(map[string]ast.Type)
+		g.arrVars = make(map[string]ast.Type)
+		g.structVars = make(map[string]ast.Type)
 		register := func(name string, typ ast.Type) {
 			newVarTypes[name] = typ
 			if typ == ast.TypeString {
 				newStrVars[name] = true
 			}
-			// A captured or parameter `T[]?` / `S?` is a receiver once the body
-			// narrows it, as registerContainerReceiver arranges elsewhere.
-			if ast.IsOptionalType(typ) {
-				typ = ast.OptionalInnerType(typ)
-			}
-			if ast.IsArrayType(typ) {
-				newArrVars[name] = typ
-			}
-			if ast.IsStructType(typ) {
-				newStructVars[name] = typ
-			}
+			g.registerContainerReceiver(name, typ)
 		}
 		// Globals first, so a captured local or a parameter of the same name
 		// shadows one; see namesGlobal.
@@ -212,8 +202,6 @@ func (g *Generator) genLambdaExpr(out *strings.Builder, e *ast.LambdaExpr) {
 		}
 		g.varTypes = newVarTypes
 		g.strVars = newStrVars
-		g.arrVars = newArrVars
-		g.structVars = newStructVars
 
 		// Captured values belong to the environment, not to this invocation, so
 		// the body must not release them on the way out.

@@ -687,7 +687,13 @@ See the [Language Reference](LANGUAGE.md#testing) for the full testing specifica
 
 ## Editor Support
 
-There's a VSCode extension in `editors/vscode/dex-lang/` with syntax highlighting and LSP integration (completions, diagnostics, hover, go-to-definition).
+Install the VS Code extension from the Marketplace: search for "Dex Language" in the Extensions view, or run
+
+```bash
+code --install-extension DexLang.dex-lang
+```
+
+It has syntax highlighting and LSP integration (completions, diagnostics, hover, go-to-definition). Its source is in `editors/vscode/dex-lang/`. Other editors with LSP support can run `dex lsp` as the language server.
 
 `self` highlights as a language variable, and inside a struct body completion offers `self` plus the struct's own fields and methods behind `self.`.
 

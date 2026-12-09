@@ -275,10 +275,9 @@ func tokenKindName(k token.TokenKind) string {
 	}
 }
 
-func Generate(projectRoot string) (string, error) {
-	var data TemplateData
-
-	// Collect stdlib modules
+// Modules lists every stdlib module with its functions' signatures, sorted by name.
+func Modules() []ModuleData {
+	var out []ModuleData
 	modules := stdlib.AllModules()
 	moduleNames := make([]string, 0, len(modules))
 	for name := range modules {
@@ -321,8 +320,17 @@ func Generate(projectRoot string) (string, error) {
 				Doc:    fd.Doc,
 			})
 		}
-		data.Modules = append(data.Modules, md)
-		if !handWritten[name] {
+		out = append(out, md)
+	}
+	return out
+}
+
+func Generate(projectRoot string) (string, error) {
+	var data TemplateData
+
+	data.Modules = Modules()
+	for _, md := range data.Modules {
+		if !handWritten[md.Name] {
 			data.Generated = append(data.Generated, md)
 		}
 	}

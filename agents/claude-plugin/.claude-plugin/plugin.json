@@ -1,0 +1,11 @@
+{
+  "name": "dex",
+  "description": "DexLang for Claude Code: check, run, test and format Dex code and read the language reference, with no install step",
+  "author": {
+    "name": "Enoch Sutherland"
+  },
+  "homepage": "https://github.com/ensamuel7/dex",
+  "repository": "https://github.com/ensamuel7/dex",
+  "license": "MIT",
+  "keywords": ["dex", "dexlang", "mcp"]
+}

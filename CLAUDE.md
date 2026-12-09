@@ -154,6 +154,19 @@ own Dex function `fn`.
 Callbacks remain unsolved: `throw` is `longjmp`, so a C frame between a throw
 and its catch has its cleanup skipped.
 
+## The MCP server runs the compiler as a subprocess
+
+`dex mcp` (`mcp/`, started from `mcpcli.go`) answers each `check`, `run`,
+`test`, `format` and `mod` call by running its own executable with the
+matching command. The type registries are package globals, so one long-lived
+process checking many programs would see the last one's types; the LSP pays
+for that with `resetTypeRegistries`, and a subprocess sidesteps it. `docs` and
+`stdlib` are answered in process, from the embedded `LANGUAGE.md` and
+`docgen.Modules`. A timed-out `run` kills the process group, because the
+program it started is a grandchild. `agents/npm` is the `npx` launcher that
+downloads the release matching its own version; the release workflow publishes
+it.
+
 ## Naming Conventions
 
 - DexLang standard library functions use **camelCase** (e.g. `json.encode`, `time.nowNs`), not snake_case.

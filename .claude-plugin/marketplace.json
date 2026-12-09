@@ -1,0 +1,13 @@
+{
+  "name": "dexlang",
+  "owner": {
+    "name": "Enoch Sutherland"
+  },
+  "plugins": [
+    {
+      "name": "dex",
+      "source": "./agents/claude-plugin",
+      "description": "DexLang for Claude Code: check, run, test and format Dex code and read the language reference, with no install step"
+    }
+  ]
+}

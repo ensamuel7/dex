@@ -709,6 +709,17 @@ Unresolved names carry an import quick fix. A call into a module the file never 
 dex lsp
 ```
 
+## AI Agents
+
+`dex mcp` is an MCP server, so an agent can check, run, test and format Dex and search this reference and the stdlib itself. Nobody needs to install `dex` first: the `dexlang-mcp` npm package downloads the matching release on first start.
+
+```bash
+claude mcp add dex -- npx -y dexlang-mcp          # Claude Code, the server alone
+/plugin install dex --marketplace ensamuel7/dex   # Claude Code, the server plus a skill for writing Dex
+```
+
+Any other MCP client runs `npx -y dexlang-mcp`. `check`, `format`, `docs` and `stdlib` need nothing else; `run` and `test` build native code, so they need `cc` or `clang`. The launcher is in `agents/npm/`, the plugin in `agents/claude-plugin/`.
+
 ## How It Compiles
 
 DexLang compiles `.dx` source to native binaries through C. See the [Language Reference](LANGUAGE.md#compilation) for the full compilation pipeline.
@@ -742,6 +753,7 @@ make release VERSION=0.9.69
 This creates an annotated tag `v0.9.69` and pushes it. The tag push triggers the workflow which:
 - Builds `dex` for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
 - Creates a GitHub Release with all 4 tarballs attached
+- Publishes `dexlang-mcp` to npm at the same version, which downloads that release
 - Deploys docs to GitHub Pages
 
 **To also publish Docker images** (separate from the GitHub release):

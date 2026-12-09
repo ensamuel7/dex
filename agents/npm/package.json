@@ -1,0 +1,30 @@
+{
+  "name": "dexlang-mcp",
+  "version": "0.9.70",
+  "description": "MCP server for DexLang: lets an AI agent check, run, test and format Dex code and read the language reference, with no install step",
+  "bin": {
+    "dexlang-mcp": "bin/dexlang-mcp.js"
+  },
+  "files": [
+    "bin"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "keywords": [
+    "dex",
+    "dexlang",
+    "mcp",
+    "model-context-protocol"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ensamuel7/dex.git",
+    "directory": "agents/npm"
+  },
+  "license": "MIT"
+}

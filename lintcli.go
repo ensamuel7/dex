@@ -28,6 +28,7 @@ Commands:
   get      get <module>[@version]: add a module to dex.mod and download it
   lint     report what compiles but is probably not meant
   lsp      start the language server
+  mcp      serve check, run, test, docs and the rest to an AI agent over MCP
   docs     regenerate docs/index.html
   update   update the dex binary
   version  print the version

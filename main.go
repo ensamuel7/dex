@@ -100,6 +100,11 @@ func main() {
 		return
 	}
 
+	if command == "mcp" {
+		runMCP()
+		return
+	}
+
 	if command == "docs" {
 		// Find project root (directory containing go.mod)
 		dir, _ := os.Getwd()

@@ -6087,6 +6087,36 @@ PASS: math_test.dx
 
 ---
 
+## AI Agents
+
+`dex mcp` is a Model Context Protocol server, so an AI agent can check, run,
+test and format Dex and search this reference and the standard library. The
+`dexlang-mcp` npm package downloads the matching `dex` release on first start,
+so nothing has to be installed beforehand.
+
+```
+/plugin install dex --marketplace ensamuel7/dex   # Claude Code: the server plus a skill for writing Dex
+claude mcp add dex -- npx -y dexlang-mcp          # Claude Code: the server alone
+npx -y dexlang-mcp                                # the command for any other MCP client
+```
+
+| Tool | What it does |
+|------|--------------|
+| `check` | Type-check and lint a file or snippet without building it |
+| `run` | Build and run a program; stopped after `timeout_seconds` (default 60) |
+| `test` | Run `*_test.dx` files: one file, a directory, or the project |
+| `format` | Format a file in place, or return formatted code |
+| `docs` | Search this reference, or list its sections |
+| `stdlib` | List stdlib modules, or one module's signatures |
+| `mod` | `init`, `get`, `download`, `verify`, `tidy` |
+
+`check`, `run` and `format` take `file` (relative to where the server started)
+or `code` (a whole program, built in a scratch directory). `run` and `test`
+compile C, so they need `cc` or `clang`; the other tools need nothing else.
+`DEX_PATH` makes the launcher use an installed `dex`.
+
+---
+
 ## Complete Example
 
 ```dex

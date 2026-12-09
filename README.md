@@ -404,6 +404,8 @@ import "service/users"                      // a plain path is still relative, a
 `dex get` downloads it into a shared cache (`~/.dex/pkg/mod`) and records its
 checksum in `dex.sum`; commit both files. `dex mod download` fetches everything
 `dex.mod` requires, which is what a Dockerfile or CI runs before building.
+`dex.sum` keeps every version it has seen, so after an upgrade `dex mod tidy`
+drops the ones `dex.mod` no longer requires.
 
 `replace github.com/acme/greet => ../greet` reads a library from a folder on
 your machine instead of downloading it, which is how a monorepo, or a library

@@ -208,6 +208,7 @@ h4{font-size:1rem;font-weight:600;color:var(--heading);margin:24px 0 8px}
         <a onclick="show('error-handling')">Error Handling</a>
         <a onclick="show('module-types')">Module-Scoped Types</a>
         <a onclick="show('linting')">Linting</a>
+        <a onclick="show('ai-agents')">AI Agents</a>
       </div>
     </div>
     <div class="nav-group" data-group="data">
@@ -2159,6 +2160,39 @@ let reserved = buildHandle()   // kept for its side effect, never read</code></p
 </ul>
 </section>
 
+<!-- AI Agents -->
+<section id="ai-agents" class="page-section">
+<h2>AI Agents</h2>
+
+<p><code>dex mcp</code> is a <a href="https://modelcontextprotocol.io">Model Context Protocol</a> server: an AI agent such as Claude Code can check, run, test and format Dex, and look up this reference and the standard library, without guessing from other languages. Nobody has to install <code>dex</code> first &mdash; the <code>dexlang-mcp</code> npm package downloads the release matching its own version into <code>~/.dex/mcp/</code> on first start and runs <code>dex mcp</code>.</p>
+
+<h3>Setting It Up</h3>
+<pre><code>/plugin install dex --marketplace ensamuel7/dex   # Claude Code: the server plus a skill for writing Dex
+claude mcp add dex -- npx -y dexlang-mcp          # Claude Code: the server alone
+claude mcp add dex -- dex mcp                     # with dex already installed</code></pre>
+<p>Any other MCP client takes the same command:</p>
+<pre><code>{
+  "mcpServers": {
+    "dex": { "command": "npx", "args": ["-y", "dexlang-mcp"] }
+  }
+}</code></pre>
+<p>The plugin's skill tells the agent to read the reference before writing Dex and to run <code>check</code> after every edit. Set <code>DEX_PATH</code> to make the launcher use a <code>dex</code> you already have. It runs on macOS and Linux, amd64 or arm64.</p>
+
+<h3>Tools</h3>
+<table>
+<tr><th>Tool</th><th>What it does</th></tr>
+<tr><td><code>check</code></td><td>Type-check and lint a file or a snippet without building it; every error with its line</td></tr>
+<tr><td><code>run</code></td><td>Build and run a program, returning its output and exit status; stopped after <code>timeout_seconds</code> (60 by default)</td></tr>
+<tr><td><code>test</code></td><td>Run <code>*_test.dx</code> files: one file, a directory, or the whole project</td></tr>
+<tr><td><code>format</code></td><td>Format a file in place, or return formatted code</td></tr>
+<tr><td><code>docs</code></td><td>Search the language reference, or list its sections</td></tr>
+<tr><td><code>stdlib</code></td><td>List the stdlib modules, or every function in one with its exact signature</td></tr>
+<tr><td><code>mod</code></td><td><code>init</code>, <code>get</code>, <code>download</code>, <code>verify</code> and <code>tidy</code> for the project's <code>dex.mod</code></td></tr>
+</table>
+<p><code>check</code>, <code>run</code> and <code>format</code> take either <code>file</code>, relative to the directory the server started in, or <code>code</code>, a whole program built in a scratch directory so nothing lands in the project. <code>check</code>, <code>format</code>, <code>docs</code> and <code>stdlib</code> need nothing else installed; <code>run</code> and <code>test</code> compile the generated C, so they need <code>cc</code> or <code>clang</code> (on macOS, <code>xcode-select --install</code>).</p>
+<p>The reference and stdlib listing are built into the binary, so an agent always reads the documentation for the compiler it is using.</p>
+</section>
+
 <!-- fmt module -->
 <section id="mod-fmt" class="page-section">
 <h2>fmt<span class="badge">module</span></h2>
@@ -3740,6 +3774,7 @@ var sectionNames = {
   'error-handling': 'Error Handling',
   'module-types': 'Module-Scoped Types',
   'linting': 'Linting',
+  'ai-agents': 'AI Agents',
   'arrays': 'Arrays',
   'structs': 'Structs',
   'enums': 'Enums',

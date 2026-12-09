@@ -202,6 +202,29 @@ func TestDownloadAndVerifyCatchAnEditedCache(t *testing.T) {
 	}
 }
 
+func TestTidyDropsVersionsNoLongerRequired(t *testing.T) {
+	fakeRemote(t)
+	mod := newApp(t)
+	if _, err := Get(mod, "example.com/acme/libs/greet@v0.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Get(reread(t, mod), "example.com/acme/libs/greet@v0.2.0"); err != nil {
+		t.Fatal(err)
+	}
+
+	dropped, err := Tidy(reread(t, mod))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dropped) != 1 || dropped[0] != sumKey("example.com/acme/libs/greet", "v0.1.0") {
+		t.Fatalf("dropped %v", dropped)
+	}
+	sums, err := ReadSums(filepath.Join(mod.Dir, SumFileName))
+	if err != nil || len(sums) != 2 || sums[sumKey("example.com/acme/libs/greet", "v0.2.0")] == "" || sums[sumKey("example.com/acme/libs/shout", "v1.0.0")] == "" {
+		t.Fatalf("dex.sum = %v %v", sums, err)
+	}
+}
+
 func TestSetRequireKeepsTheFileShape(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, ModFileName)

@@ -1043,10 +1043,19 @@ func runMod(args []string) {
 		}
 		return
 	}
+	if len(args) == 1 && args[0] == "tidy" {
+		dropped, err := resolve.Tidy(currentMod())
+		exitOn(err)
+		for _, d := range dropped {
+			fmt.Printf("removed %s\n", d)
+		}
+		return
+	}
 	fmt.Fprintln(os.Stderr, `usage:
   dex mod init <module path>   start a dex.mod naming this module, as in github.com/acme/app
   dex mod download             fetch every module dex.mod requires into the module cache
-  dex mod verify               check the cached modules against dex.sum`)
+  dex mod verify               check the cached modules against dex.sum
+  dex mod tidy                 drop dex.sum entries for versions dex.mod no longer requires`)
 	os.Exit(1)
 }
 

@@ -23,7 +23,8 @@ Commands:
   check    run cppcheck over the generated C
   format   lay files out the one canonical way
   mod      mod init <path>: start a dex.mod; mod download: fetch what it
-           requires; mod verify: check the cache against dex.sum
+           requires; mod verify: check the cache against dex.sum; mod tidy:
+           drop dex.sum entries for versions no longer required
   get      get <module>[@version]: add a module to dex.mod and download it
   lint     report what compiles but is probably not meant
   lsp      start the language server

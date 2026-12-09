@@ -3243,7 +3243,12 @@ named, rather than building something nobody reviewed.
 ```
 dex mod download   # fetch everything dex.mod requires — what CI and a Dockerfile run
 dex mod verify     # check the cache against dex.sum
+dex mod tidy       # verify, then drop entries for versions dex.mod no longer requires
 ```
+
+`dex.sum` only ever gains entries, so after an upgrade it still lists the old
+version beside the new one. Only the version in `dex.mod` is built; `dex mod
+tidy` removes the rest.
 
 Fetching uses `git`, so it must be installed, and a private repository works
 wherever `git clone` of it already works. `dex get` never asks for a password.

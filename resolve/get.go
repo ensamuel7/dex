@@ -607,6 +607,31 @@ func Download(mod *Mod) ([]Fetched, error) {
 	return fetched, nil
 }
 
+// Tidy verifies what dex.mod requires and then rewrites dex.sum to hold only
+// those versions, returning the entries it dropped.
+func Tidy(mod *Mod) ([]string, error) {
+	if _, err := Download(mod); err != nil {
+		return nil, err
+	}
+
+	file := filepath.Join(mod.Dir, SumFileName)
+	sums, err := ReadSums(file)
+	if err != nil {
+		return nil, err
+	}
+
+	var dropped []string
+	for key := range sums {
+		path, version, _ := strings.Cut(key, " ")
+		if mod.Require[path] != version {
+			dropped = append(dropped, key)
+			delete(sums, key)
+		}
+	}
+	sort.Strings(dropped)
+	return dropped, sums.Write(file)
+}
+
 func contains(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {

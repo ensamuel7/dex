@@ -389,6 +389,7 @@ CMD ["app"]</code></pre>
 <tr><td><code>dex get &lt;module&gt;[@version]</code></td><td>Add a library to <code>dex.mod</code> and download it</td></tr>
 <tr><td><code>dex mod download</code></td><td>Fetch every module <code>dex.mod</code> requires into the module cache</td></tr>
 <tr><td><code>dex mod verify</code></td><td>Check the cached modules against <code>dex.sum</code></td></tr>
+<tr><td><code>dex mod tidy</code></td><td>Drop <code>dex.sum</code> entries for versions <code>dex.mod</code> no longer requires</td></tr>
 <tr><td><code>dex lsp</code></td><td>Start the Language Server Protocol server</td></tr>
 <tr><td><code>dex docs</code></td><td>Generate this documentation page</td></tr>
 <tr><td><code>dex update</code></td><td>Update the <code>dex</code> binary in place</td></tr>
@@ -449,6 +450,10 @@ individual ones off.</p>
 <p>The Docker image's <code>latest</code> tag follows releases. To pin one, use a tag from <a href="https://hub.docker.com/r/ensamuel7/dexlang/tags">Docker Hub</a>, which lists the versions that have an image.</p>
 <table>
 <tr><th>Version</th><th>Released</th><th></th></tr>
+<tr><td><code>0.9.69</code></td><td>2026-12-07</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.69">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.68</code></td><td>2026-12-07</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.68">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.67</code></td><td>2026-12-07</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.67">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.66</code></td><td>2026-12-07</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.66">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.65</code></td><td>2026-12-07</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.65">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.64</code></td><td>2026-12-07</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.64">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.63</code></td><td>2026-12-06</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.63">Release notes and downloads</a></td></tr>
@@ -1612,7 +1617,8 @@ import "github.com/acme/greet/internal/shout"</code></pre>
 <pre><code>dex get github.com/acme/greet              # the latest release
 dex get github.com/acme/greet@v1.2.0       # that release
 dex mod download                           # everything dex.mod requires, for CI and Docker
-dex mod verify                             # check the cache against dex.sum</code></pre>
+dex mod verify                             # check the cache against dex.sum
+dex mod tidy                               # drop dex.sum entries dex.mod no longer requires</code></pre>
 <p>A release is a git tag: <code>v1.2.0</code> for a library at the root of its repository, or <code>redis/v0.1.0</code> for one in a <code>redis</code> folder of a repository that holds several modules. <code>dex get</code> downloads the release into the module cache (<code>~/.dex/pkg/mod</code>, or <code>DEX_MODCACHE</code>), writes the <code>require</code> line, fetches what the library itself requires, and records a checksum in <code>dex.sum</code> &mdash; commit it. A release that changes after it was first downloaded fails with both checksums named.</p>
 <p>A build never downloads: a required module missing from the cache is an error at its import that says to run <code>dex mod download</code>. Fetching uses <code>git</code>, so a private repository works wherever <code>git clone</code> of it does.</p>
 </section>

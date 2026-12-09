@@ -749,10 +749,10 @@ Releases are automated via GitHub Actions. When you push a version tag, the work
 **To cut a release:**
 
 ```bash
-make release VERSION=0.9.70
+make release VERSION=0.9.71
 ```
 
-This creates an annotated tag `v0.9.70` and pushes it. The tag push triggers the workflow which:
+This creates an annotated tag `v0.9.71` and pushes it. The tag push triggers the workflow which:
 - Builds `dex` for linux/amd64, linux/arm64, darwin/amd64, darwin/arm64
 - Creates a GitHub Release with all 4 tarballs attached
 - Publishes `dexlang-mcp` to npm at the same version, which downloads that release
@@ -761,7 +761,7 @@ This creates an annotated tag `v0.9.70` and pushes it. The tag push triggers the
 **To also publish Docker images** (separate from the GitHub release):
 
 ```bash
-make docker-publish DEX_VERSION=0.9.70
+make docker-publish DEX_VERSION=0.9.71
 ```
 
 This builds the image for linux/amd64 and linux/arm64 with `docker buildx`

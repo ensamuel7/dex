@@ -1,6 +1,6 @@
 {
   "name": "dexlang-mcp",
-  "version": "0.9.70",
+  "version": "0.9.71",
   "description": "MCP server for DexLang: lets an AI agent check, run, test and format Dex code and read the language reference, with no install step",
   "bin": {
     "dexlang-mcp": "bin/dexlang-mcp.js"

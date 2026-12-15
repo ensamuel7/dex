@@ -316,8 +316,9 @@ func (g *Generator) EnableMemCheck() { g.memCheck = true }
 
 func (g *Generator) EnableGreen() { g.green = true }
 
-// greenMain reports whether main runs as the first green task.
-func (g *Generator) greenMain() bool { return g.green && g.usesConcurrency }
+// greenMain reports whether main runs as the first green task: a program
+// that spawns, or serves http (its handlers become tasks).
+func (g *Generator) greenMain() bool { return g.green && (g.usesConcurrency || g.usesEventLoop) }
 
 // EnableProfile turns on the memory profiler for this generation: every
 // statement is preceded by a marker naming its .dx position, every function

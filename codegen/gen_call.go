@@ -590,12 +590,17 @@ func (g *Generator) genCallExpr(out *strings.Builder, e *ast.CallExpr) {
 		if isMutex {
 			// Resolve dotted path with correct accessor (-> for ref types, . for value types)
 			cPath := g.resolveFieldChainC(e.Module)
+			lock, unlock := "pthread_mutex_lock", "pthread_mutex_unlock"
+			if g.greenMain() {
+				// A held mutex parks the green task rather than its thread.
+				lock, unlock = "dex_g_mutex_lock", "dex_g_mutex_unlock"
+			}
 			switch e.Name {
 			case "lock":
-				out.WriteString(fmt.Sprintf("pthread_mutex_lock(&%s)", cPath))
+				out.WriteString(fmt.Sprintf("%s(&%s)", lock, cPath))
 				return
 			case "unlock":
-				out.WriteString(fmt.Sprintf("pthread_mutex_unlock(&%s)", cPath))
+				out.WriteString(fmt.Sprintf("%s(&%s)", unlock, cPath))
 				return
 			}
 		}

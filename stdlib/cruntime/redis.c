@@ -1,3 +1,10 @@
+/* Identity outside green builds, where green.c defines them first. */
+#ifndef DEX_G_BLOCKING
+#define DEX_G_BLOCKING(call) (call)
+#endif
+#ifndef DEX_G_MAYBLOCK
+#define DEX_G_MAYBLOCK(call) (call)
+#endif
 // Redis client.
 //
 // RESP is small enough to speak directly — a command is an array of bulk
@@ -74,13 +81,13 @@ static int dex_redis_dial(const char* host, int port) {
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(host, portstr, &hints, &res) != 0) return -1;
+    if (DEX_G_BLOCKING(getaddrinfo(host, portstr, &hints, &res)) != 0) return -1;
 
     int fd = -1;
     for (struct addrinfo* a = res; a; a = a->ai_next) {
         fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (fd < 0) continue;
-        if (connect(fd, a->ai_addr, a->ai_addrlen) == 0) break;
+        if (DEX_G_BLOCKING(connect(fd, a->ai_addr, a->ai_addrlen)) == 0) break;
         close(fd);
         fd = -1;
     }
@@ -164,7 +171,7 @@ static int dex_redis_fill(DexRedisSock* s) {
         s->buf = grown;
         s->cap = want;
     }
-    ssize_t n = read(s->fd, s->buf + s->len, s->cap - s->len);
+    ssize_t n = DEX_G_BLOCKING(read(s->fd, s->buf + s->len, s->cap - s->len));
     if (n <= 0) {
         if (n < 0 && errno == EINTR) return 0;
         return -1;
@@ -274,14 +281,14 @@ static int dex_redis_hello(DexRedisConn* c, DexRedisSock* s);
 
 // Dials if the slot is empty or its socket died since last time.
 static DexRedisSock* dex_redis_acquire(DexRedisConn* c, int* slot_out) {
-    pthread_mutex_lock(&c->lock);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&c->lock));
     int slot = -1;
     for (;;) {
         for (int i = 0; i < DEX_REDIS_POOL; i++) {
             if (!c->in_use[i]) { slot = i; break; }
         }
         if (slot >= 0) break;
-        pthread_cond_wait(&c->available, &c->lock);
+        DEX_G_MAYBLOCK(pthread_cond_wait(&c->available, &c->lock));
     }
     c->in_use[slot] = 1;
     pthread_mutex_unlock(&c->lock);
@@ -296,7 +303,7 @@ static DexRedisSock* dex_redis_acquire(DexRedisConn* c, int* slot_out) {
 }
 
 static void dex_redis_release(DexRedisConn* c, int slot) {
-    pthread_mutex_lock(&c->lock);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&c->lock));
     c->in_use[slot] = 0;
     pthread_cond_signal(&c->available);
     pthread_mutex_unlock(&c->lock);
@@ -385,7 +392,7 @@ static char* dex_redis_str_of(DexRedisReply* r) {
 // --- The surface Dex calls ---
 
 int dex_redis_connect(const char* host, int port, const char* password) {
-    pthread_mutex_lock(&dex_redis_table_lock);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_redis_table_lock));
     int h = -1;
     for (int i = 0; i < DEX_REDIS_MAX_CONNS; i++) {
         if (!dex_redis_conns[i].used) { h = i; break; }
@@ -411,7 +418,7 @@ int dex_redis_connect(const char* host, int port, const char* password) {
     int alive = s->fd >= 0;
     dex_redis_release(c, slot);
     if (!alive) {
-        pthread_mutex_lock(&dex_redis_table_lock);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_redis_table_lock));
         c->used = 0;
         pthread_mutex_unlock(&dex_redis_table_lock);
         return -1;
@@ -422,7 +429,7 @@ int dex_redis_connect(const char* host, int port, const char* password) {
 void dex_redis_close(int h) {
     DexRedisConn* c = dex_redis_handle(h);
     if (!c) return;
-    pthread_mutex_lock(&c->lock);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&c->lock));
     for (int i = 0; i < DEX_REDIS_POOL; i++) {
         dex_redis_sock_reset(&c->socks[i]);
         free(c->socks[i].buf);
@@ -435,7 +442,7 @@ void dex_redis_close(int h) {
     c->sub.cap = 0;
     pthread_mutex_unlock(&c->lock);
 
-    pthread_mutex_lock(&dex_redis_table_lock);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_redis_table_lock));
     c->used = 0;
     pthread_mutex_unlock(&dex_redis_table_lock);
 }
@@ -593,7 +600,7 @@ _Bool dex_redis_subscribe(int h, const char* channel) {
     DexRedisConn* c = dex_redis_handle(h);
     if (!c) return 0;
 
-    pthread_mutex_lock(&c->lock);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&c->lock));
     if (c->sub.fd < 0) {
         c->sub.fd = dex_redis_dial(c->host, c->port);
         if (c->sub.fd >= 0 && dex_redis_hello(c, &c->sub) < 0) dex_redis_sock_reset(&c->sub);
@@ -623,7 +630,7 @@ char* dex_redis_next_message(int h) {
     for (;;) {
         DexRedisReply* r = dex_redis_read_reply(&c->sub);
         if (!r) {
-            pthread_mutex_lock(&c->lock);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&c->lock));
             dex_redis_sock_reset(&c->sub);
             pthread_mutex_unlock(&c->lock);
             return dex_redis_empty();

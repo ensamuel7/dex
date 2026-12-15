@@ -8,9 +8,19 @@
  * channel operation or a sleep that has to wait parks the task: it goes on the
  * channel's (or the timer's) wait list and its worker picks up the next one.
  *
- * Prototype limits, each a later phase: a blocking C call (curl, a database,
- * a file) holds its worker; a Dex mutex holds the worker while it waits; stacks
- * are 64 KB, with a guard page under the first DEX_G_GUARDED only (each costs
+ * A worker is a P (a core's run queue) run by an M (an OS thread). A C call
+ * that can block (DEX_G_BLOCKING: curl, a database, a child process, a socket
+ * read) marks its P; if the call is still inside after a monitor tick the P
+ * goes to another M, and the call's own M, once it returns, finishes the task's
+ * turn without one and then waits as a spare. So a blocked call holds a
+ * thread, never a core. A Dex
+ * mutex that is held parks the task, not the thread.
+ *
+ * The http server's handlers (with the thread pool, its default) run as green
+ * tasks too, one per request.
+ *
+ * Prototype limits: Linux only; stacks
+ * are 256 KB, with a guard page under the first DEX_G_GUARDED only (each costs
  * an mprotect and a mapping; 100,000 of them doubled the time to start
  * 100,000 tasks, and the process may hold 65,530 mappings); and a TLS address the C compiler kept across a
  * park would name the old worker's (fine for initial-exec TLS on x86-64 Linux,
@@ -26,8 +36,12 @@
 #include <unistd.h>
 #include <sys/mman.h>
 
+/* Reserved, not resident: a parked task holds only the pages it touched. The
+ * C runtime keeps 64 KB buffers on the stack (a WebSocket frame, a file
+ * chunk) under calls into libcurl and OpenSSL, written for 8 MB thread
+ * stacks; at 64 KB, ws.receive overran its task's. */
 #ifndef DEX_GREEN_STACK
-#define DEX_GREEN_STACK (64 * 1024)
+#define DEX_GREEN_STACK (256 * 1024)
 #endif
 #define DEX_G_SLAB (64u * 1024 * 1024)
 #define DEX_G_LOCAL 256
@@ -35,6 +49,8 @@
 #define DEX_G_CACHE 64
 #define DEX_G_GUARDED 4096
 #define DEX_G_GRAB 32
+#define DEX_G_SYSMON_US 50
+#define DEX_G_MAX_M 4096
 
 typedef struct DexGTask {
     void*  sp;
@@ -42,6 +58,10 @@ typedef struct DexGTask {
     void (*fn)(void*);
     void*  arg;
     struct DexGTask* next;        /* run queue or wait list, never both */
+    void*  wait_addr;             /* the mutex it waits for, on a mutex wait list */
+    struct DexGTask* pend_next;   /* woken for a mutex, not yet retried */
+    int    woken;
+    void*  carry[4];              /* what each carrier saved when it parked */
     /* Per-thread runtime stacks this task held when it parked. */
 #ifdef DEX_DEFER_MAX
     size_t defer_n;
@@ -57,10 +77,14 @@ typedef struct DexGTask {
 
 enum { DEX_G_AFTER_NONE, DEX_G_AFTER_UNLOCK, DEX_G_AFTER_DONE };
 
-typedef struct DexGWorker {
-    pthread_t       thread;
-    void*           sched_sp;     /* the scheduler loop's context */
-    DexGTask*       current;
+/* A P's state word: a generation, bumped each time the monitor hands it to
+ * another M, above two bits that say whether its M is running a task or in a
+ * blocking call. A call that returns compares the whole word, so it never
+ * takes back a P that has since been handed on and blocked again. */
+#define DEX_G_P_RUN 0
+#define DEX_G_P_SYSCALL 1
+
+typedef struct DexGWorker {       /* a P */
     DexGTask*       runnext;
     /* Go's run queue: only the owner adds, at qtail; anyone takes from qhead
      * with a compare-and-swap, so neither side locks. */
@@ -68,14 +92,30 @@ typedef struct DexGWorker {
     uint32_t        qhead, qtail;
     char*           cache;        /* finished stacks for this worker's next spawns */
     int             cache_len;
+    unsigned        rand;
+    uint64_t        state;        /* generation << 2 | DEX_G_P_* */
+    unsigned long   sys_seq;      /* bumped by every blocking call */
+    unsigned long   sys_seen;     /* the monitor's last look */
+} DexGWorker;
+
+typedef struct DexGM {            /* an OS thread */
+    pthread_t       thread;
+    void*           sched_sp;     /* the scheduler loop's context */
+    DexGWorker*     p;            /* NULL while spare */
+    DexGTask*       current;
     int             after;        /* what the scheduler does once a task has left */
     pthread_mutex_t* after_mutex;
-    unsigned        rand;
-} DexGWorker;
+    uint64_t        sys_state;    /* the P's word its blocking call set */
+    int             locked;       /* its task runs an event loop: no P, waits as a thread does */
+    pthread_cond_t  cond;         /* a spare waits here for a P */
+    DexGWorker*     handed;
+    struct DexGM*   next_spare;
+} DexGM;
 
 static DexGWorker*     dex_g_workers;
 static int             dex_g_nworkers;
-static __thread DexGWorker* dex_g_self_tls;
+static __thread DexGM* dex_g_m_tls;
+static int             dex_g_nm;
 
 static pthread_mutex_t dex_g_global_mu = PTHREAD_MUTEX_INITIALIZER;
 static DexGTask*       dex_g_global_head;
@@ -166,13 +206,21 @@ static void* dex_g_initial_sp(char* stack, size_t size) {
 /* The worker running this code, read fresh each time: a task that parked may
  * resume on another worker, and a TLS address cached across the park would
  * still name the old one. */
-__attribute__((noinline)) static DexGWorker* dex_g_self(void) {
-    return dex_g_self_tls;
+__attribute__((noinline)) static DexGM* dex_g_m(void) {
+    return dex_g_m_tls;
 }
 
+/* The P this thread runs, NULL on a spare or any thread not ours. */
+static DexGWorker* dex_g_self(void) {
+    DexGM* m = dex_g_m();
+    return m ? m->p : NULL;
+}
+
+/* The green task this thread runs, NULL for a thread that is not ours or one
+ * locked to its task, whose waits then block the thread as they always did. */
 static DexGTask* dex_g_current(void) {
-    DexGWorker* w = dex_g_self();
-    return w ? w->current : NULL;
+    DexGM* m = dex_g_m();
+    return m && !m->locked ? m->current : NULL;
 }
 
 /* ── Stacks ─────────────────────────────────────────────────────── */
@@ -437,10 +485,36 @@ static DexGTask* dex_g_find(DexGWorker* w) {
 
 /* ── The runtime stacks a task carries ──────────────────────────── */
 
+/* Per-thread state of a module green.c cannot name (it comes later in the
+ * file): the http server's request in hand and its afterResponse work. Each
+ * carrier's save hands back what it held, clearing it, or NULL for nothing;
+ * restore puts that back on whichever thread resumes the task. */
+#define DEX_G_CARRIERS 4
+static void* (*dex_g_carry_save[DEX_G_CARRIERS])(void);
+static void  (*dex_g_carry_restore[DEX_G_CARRIERS])(void*);
+static int    dex_g_ncarry;
+static pthread_mutex_t dex_g_carry_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static void dex_g_carry_register(void* (*save)(void), void (*restore)(void*)) {
+    pthread_mutex_lock(&dex_g_carry_mu);
+    int n = dex_g_ncarry;
+    for (int i = 0; i < n; i++) {
+        if (dex_g_carry_save[i] == save) { pthread_mutex_unlock(&dex_g_carry_mu); return; }
+    }
+    if (n < DEX_G_CARRIERS) {
+        dex_g_carry_save[n] = save;
+        dex_g_carry_restore[n] = restore;
+        __atomic_store_n(&dex_g_ncarry, n + 1, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&dex_g_carry_mu);
+}
+
 /* A worker's scheduler runs no Dex code, so its defer, exception and cleanup
  * stacks are empty between tasks: a task that parks takes what it pushed with
  * it, and puts it back on whichever worker resumes it. Usually nothing. */
 static void dex_g_save(DexGTask* t) {
+    int nc = __atomic_load_n(&dex_g_ncarry, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < nc; i++) t->carry[i] = dex_g_carry_save[i]();
 #ifdef DEX_DEFER_MAX
     t->defer_n = _dex_defer_top;
     if (t->defer_n) {
@@ -468,6 +542,11 @@ static void dex_g_save(DexGTask* t) {
 }
 
 static void dex_g_restore(DexGTask* t) {
+    int nc = __atomic_load_n(&dex_g_ncarry, __ATOMIC_ACQUIRE);
+    for (int i = 0; i < nc; i++) {
+        if (t->carry[i]) dex_g_carry_restore[i](t->carry[i]);
+        t->carry[i] = NULL;
+    }
 #ifdef DEX_DEFER_MAX
     if (t->defer_n) {
         memcpy(_dex_defer_stack, t->defer, t->defer_n * sizeof(DexClosure*));
@@ -498,8 +577,23 @@ static void dex_g_restore(DexGTask* t) {
 
 /* ── Workers ────────────────────────────────────────────────────── */
 
-static void* dex_g_worker_main(void* arg) {
-    DexGWorker* w = (DexGWorker*)arg;
+/* Spare Ms: threads whose P went elsewhere while they were in a blocking
+ * call. The monitor hands one a P rather than starting a thread. */
+static pthread_mutex_t dex_g_spare_mu = PTHREAD_MUTEX_INITIALIZER;
+static DexGM*          dex_g_spares;
+
+static void dex_g_get_p(DexGM* m) {
+    pthread_mutex_lock(&dex_g_spare_mu);
+    m->next_spare = dex_g_spares;
+    dex_g_spares = m;
+    while (!m->handed) pthread_cond_wait(&m->cond, &dex_g_spare_mu);
+    m->p = m->handed;
+    m->handed = NULL;
+    pthread_mutex_unlock(&dex_g_spare_mu);
+}
+
+static void* dex_g_m_main(void* arg) {
+    DexGM* m = (DexGM*)arg;
     char alt[DEX_ALTSTACK_SIZE];
     size_t stack = 0;
     pthread_attr_t attr;
@@ -507,26 +601,161 @@ static void* dex_g_worker_main(void* arg) {
     pthread_attr_getstacksize(&attr, &stack);
     pthread_attr_destroy(&attr);
     dex_guard_thread((char*)&stack, stack, alt);
-    dex_g_self_tls = w;
+    dex_g_m_tls = m;
     for (;;) {
-        DexGTask* t = dex_g_find(w);
-        w->current = t;
-        w->after = DEX_G_AFTER_NONE;
+        if (!m->p) dex_g_get_p(m);
+        DexGTask* t = dex_g_find(m->p);
+        m->current = t;
+        m->after = DEX_G_AFTER_NONE;
         dex_g_restore(t);
-        dex_g_switch(&w->sched_sp, t->sp);
-        /* The task has parked or finished. */
-        w->current = NULL;
-        if (w->after == DEX_G_AFTER_DONE) {
+        dex_g_switch(&m->sched_sp, t->sp);
+        /* The task has parked, finished, or lost its P in a blocking call. */
+        m->current = NULL;
+        m->locked = 0;
+        if (m->after == DEX_G_AFTER_DONE) {
             dex_g_stack_give(t->stack);
             __atomic_sub_fetch(&dex_g_live, 1, __ATOMIC_SEQ_CST);
             continue;
         }
         dex_g_save(t);
         /* Only now may anyone resume it: its stack is no longer in use here. */
-        if (w->after == DEX_G_AFTER_UNLOCK) pthread_mutex_unlock(w->after_mutex);
+        if (m->after == DEX_G_AFTER_UNLOCK) pthread_mutex_unlock(m->after_mutex);
     }
     return NULL;
 }
+
+static DexGM* dex_g_new_m(DexGWorker* p) {
+    DexGM* m = (DexGM*)dex_xcalloc(1, sizeof(DexGM));
+    m->p = p;
+    pthread_cond_init(&m->cond, NULL);
+    __atomic_add_fetch(&dex_g_nm, 1, __ATOMIC_RELAXED);
+    if (pthread_create(&m->thread, NULL, dex_g_m_main, m) != 0) return NULL;
+    pthread_detach(m->thread);
+    return m;
+}
+
+/* Give p, just taken from a blocked M, to a spare or a new one. */
+static void dex_g_handoff(DexGWorker* p) {
+    pthread_mutex_lock(&dex_g_spare_mu);
+    DexGM* m = dex_g_spares;
+    if (m) {
+        dex_g_spares = m->next_spare;
+        m->handed = p;
+        pthread_cond_signal(&m->cond);
+        pthread_mutex_unlock(&dex_g_spare_mu);
+        return;
+    }
+    pthread_mutex_unlock(&dex_g_spare_mu);
+    dex_g_new_m(p);
+}
+
+/* ── Blocking calls ─────────────────────────────────────────────── */
+
+static int             dex_g_in_syscall;  /* calls inside, across all Ps */
+static pthread_mutex_t dex_g_sysmon_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  dex_g_sysmon_cond = PTHREAD_COND_INITIALIZER;
+
+/* Every tick while a blocking call is inside, take the P of any call that was
+ * already inside at the last tick and give it to another M. Sleeps otherwise. */
+static void* dex_g_sysmon(void* arg) {
+    (void)arg;
+    for (;;) {
+        pthread_mutex_lock(&dex_g_sysmon_mu);
+        while (__atomic_load_n(&dex_g_in_syscall, __ATOMIC_ACQUIRE) == 0) {
+            pthread_cond_wait(&dex_g_sysmon_cond, &dex_g_sysmon_mu);
+        }
+        pthread_mutex_unlock(&dex_g_sysmon_mu);
+        usleep(DEX_G_SYSMON_US);
+        for (int i = 0; i < dex_g_nworkers; i++) {
+            DexGWorker* p = &dex_g_workers[i];
+            uint64_t st = __atomic_load_n(&p->state, __ATOMIC_ACQUIRE);
+            if ((st & 3) != DEX_G_P_SYSCALL) continue;
+            unsigned long seq = __atomic_load_n(&p->sys_seq, __ATOMIC_ACQUIRE);
+            if (seq != p->sys_seen) {
+                p->sys_seen = seq;
+                continue;
+            }
+            if (__atomic_load_n(&dex_g_nm, __ATOMIC_RELAXED) >= DEX_G_MAX_M) continue;
+            uint64_t next = (((st >> 2) + 1) << 2) | DEX_G_P_RUN;
+            if (__atomic_compare_exchange_n(&p->state, &st, next, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+                dex_g_handoff(p);
+            }
+        }
+    }
+    return NULL;
+}
+
+/* Before a C call that may block. Returns whether it marked a P, for the
+ * matching dex_g_block_exit. A call known to wait (slow: the network, a
+ * database round trip, a child) gives its P away at once when other work is
+ * queued on it, rather than after the monitor's tick: four subtasks that each
+ * made a 2 ms call otherwise started one tick apart. */
+static int dex_g_block_enter_how(int slow) {
+    DexGM* m = dex_g_m();
+    if (!m || !m->current || !m->p || m->locked) return 0;
+    DexGWorker* p = m->p;
+    uint64_t st = __atomic_load_n(&p->state, __ATOMIC_RELAXED);
+    if (slow && __atomic_load_n(&dex_g_nm, __ATOMIC_RELAXED) < DEX_G_MAX_M &&
+        (p->runnext || __atomic_load_n(&p->qtail, __ATOMIC_ACQUIRE) != __atomic_load_n(&p->qhead, __ATOMIC_ACQUIRE))) {
+        m->sys_state = (st & ~(uint64_t)3) | DEX_G_P_SYSCALL;
+        __atomic_store_n(&p->state, (((st >> 2) + 1) << 2) | DEX_G_P_RUN, __ATOMIC_RELEASE);
+        dex_g_handoff(p);
+        return 2;   /* already handed on: the exit's compare fails, as it should */
+    }
+    m->sys_state = (st & ~(uint64_t)3) | DEX_G_P_SYSCALL;
+    __atomic_add_fetch(&p->sys_seq, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&p->state, m->sys_state, __ATOMIC_RELEASE);
+    if (__atomic_fetch_add(&dex_g_in_syscall, 1, __ATOMIC_ACQ_REL) == 0) {
+        pthread_mutex_lock(&dex_g_sysmon_mu);
+        pthread_cond_signal(&dex_g_sysmon_cond);
+        pthread_mutex_unlock(&dex_g_sysmon_mu);
+    }
+    return 1;
+}
+
+/* After it. Keeps the P if the monitor left it. If not, the task carries on
+ * here without one until it next parks or ends, and then this M becomes a
+ * spare. It must not stop to wait for a P: the call may have been made under
+ * a lock of the runtime's own (the database pool's), and the Ms that hold
+ * every P may be waiting for that very lock. */
+static void dex_g_block_exit(int marked) {
+    if (!marked) return;
+    DexGM* m = dex_g_m();
+    DexGWorker* p = m->p;
+    if (marked == 2) {
+        m->p = NULL;
+        return;
+    }
+    __atomic_sub_fetch(&dex_g_in_syscall, 1, __ATOMIC_ACQ_REL);
+    uint64_t expect = m->sys_state;
+    uint64_t run = (expect & ~(uint64_t)3) | DEX_G_P_RUN;
+    if (!__atomic_compare_exchange_n(&p->state, &expect, run, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) m->p = NULL;
+}
+
+/* DEX_G_BLOCKING for calls that wait (the network, a database round trip, a
+ * child process); DEX_G_MAYBLOCK for ones that are often quick (an SQLite
+ * step, a lock of the runtime's own), which wait for the monitor's tick. */
+/* For a task about to run an event loop (http.listen, ws.listen), which
+ * never returns: it gives up its P and keeps this thread, as Go's
+ * LockOSThread does. The loop's own per-thread state (its epoll, its
+ * connections) then never moves, and the handlers it spawns go to the global
+ * queue for the Ps to run. */
+static void dex_g_lock_thread(void) {
+    DexGM* m = dex_g_m();
+    if (!m || !m->current || m->locked) return;
+    m->locked = 1;
+    DexGWorker* p = m->p;
+    if (!p) return;
+    uint64_t st = __atomic_load_n(&p->state, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&p->state, (((st >> 2) + 1) << 2) | DEX_G_P_RUN, __ATOMIC_RELEASE);
+    m->p = NULL;
+    dex_g_handoff(p);
+}
+
+#define DEX_G_BLOCKING(call) ({ int _dex_gb = dex_g_block_enter_how(1); \
+    __typeof__(call) _dex_gr = (call); dex_g_block_exit(_dex_gb); _dex_gr; })
+#define DEX_G_MAYBLOCK(call) ({ int _dex_gb = dex_g_block_enter_how(0); \
+    __typeof__(call) _dex_gr = (call); dex_g_block_exit(_dex_gb); _dex_gr; })
 
 static void dex_g_start(void) {
     dex_g_page = (size_t)sysconf(_SC_PAGESIZE);
@@ -537,32 +766,129 @@ static void dex_g_start(void) {
     for (int i = 0; i < n; i++) {
         dex_g_workers[i].rand = (unsigned)i * 2654435761u + 1;
     }
-    for (int i = 0; i < n; i++) {
-        pthread_create(&dex_g_workers[i].thread, NULL, dex_g_worker_main, &dex_g_workers[i]);
-        pthread_detach(dex_g_workers[i].thread);
-    }
+    for (int i = 0; i < n; i++) dex_g_new_m(&dex_g_workers[i]);
+    pthread_t th;
+    pthread_create(&th, NULL, dex_g_sysmon, NULL);
+    pthread_detach(th);
 }
 
 static pthread_once_t dex_g_once = PTHREAD_ONCE_INIT;
 
 /* Park the running task until something readies it, unlocking m once it has
  * left its stack (whoever readies it takes m first). */
-static void dex_g_park_unlock(pthread_mutex_t* m) {
-    DexGWorker* w = dex_g_self();
-    DexGTask* t = w->current;
-    w->after = DEX_G_AFTER_UNLOCK;
-    w->after_mutex = m;
-    dex_g_switch(&t->sp, w->sched_sp);
+static void dex_g_park_unlock(pthread_mutex_t* mu) {
+    DexGM* m = dex_g_m();
+    DexGTask* t = m->current;
+    if (m->p && (__atomic_load_n(&m->p->state, __ATOMIC_RELAXED) & 3) != DEX_G_P_RUN) {
+        fprintf(stderr, "dex: a green task parked inside a blocking call\n");
+        abort();
+    }
+    m->after = DEX_G_AFTER_UNLOCK;
+    m->after_mutex = mu;
+    dex_g_switch(&t->sp, m->sched_sp);
 }
 
 void dex_g_task_main(void) {
-    DexGWorker* w = dex_g_self();
-    DexGTask* t = w->current;
+    DexGM* m = dex_g_m();
+    DexGTask* t = m->current;
     t->fn(t->arg);
-    w = dex_g_self();
-    w->after = DEX_G_AFTER_DONE;
-    dex_g_switch(&t->sp, w->sched_sp);
+    m = dex_g_m();
+    m->after = DEX_G_AFTER_DONE;
+    dex_g_switch(&t->sp, m->sched_sp);
     __builtin_unreachable();
+}
+
+/* ── Mutex ──────────────────────────────────────────────────────── */
+
+/* A Dex mutex is a pthread mutex in place, so its waiters cannot live in it:
+ * they wait on one of these lists, picked by the mutex's address (as futexes
+ * and Go's semaphores do). An unlock that finds no waiters takes no lock. */
+#define DEX_G_MUTEX_BUCKETS 256
+
+typedef struct {
+    pthread_mutex_t mu;
+    DexGTask* head;
+    DexGTask* tail;
+    DexGTask* pending;   /* woken, not yet back to try: unlocks of the same mutex wake no more */
+    int waiters;
+} DexGMutexBucket;
+
+static DexGMutexBucket dex_g_mutex_buckets[DEX_G_MUTEX_BUCKETS];
+static pthread_once_t  dex_g_mutex_once = PTHREAD_ONCE_INIT;
+
+static void dex_g_mutex_init(void) {
+    for (int i = 0; i < DEX_G_MUTEX_BUCKETS; i++) pthread_mutex_init(&dex_g_mutex_buckets[i].mu, NULL);
+}
+
+static DexGMutexBucket* dex_g_mutex_bucket(void* addr) {
+    uintptr_t a = (uintptr_t)addr;
+    return &dex_g_mutex_buckets[((a >> 4) ^ (a >> 12)) % DEX_G_MUTEX_BUCKETS];
+}
+
+static void dex_g_mutex_lock(pthread_mutex_t* mx) {
+    if (pthread_mutex_trylock(mx) == 0) return;
+    DexGTask* me = dex_g_current();
+    if (!me) {
+        pthread_mutex_lock(mx);
+        return;
+    }
+    for (int i = 0; i < 64; i++) {
+        dex_cpu_relax();
+        if (pthread_mutex_trylock(mx) == 0) return;
+    }
+    pthread_once(&dex_g_mutex_once, dex_g_mutex_init);
+    DexGMutexBucket* b = dex_g_mutex_bucket(mx);
+    for (;;) {
+        pthread_mutex_lock(&b->mu);
+        if (me->woken) {
+            DexGTask** at = &b->pending;
+            while (*at && *at != me) at = &(*at)->pend_next;
+            if (*at) *at = me->pend_next;
+            me->woken = 0;
+        }
+        /* Counted before the last try, so an unlock that lands between them
+         * sees a waiter and comes to this list. */
+        __atomic_add_fetch(&b->waiters, 1, __ATOMIC_SEQ_CST);
+        if (pthread_mutex_trylock(mx) == 0) {
+            __atomic_sub_fetch(&b->waiters, 1, __ATOMIC_SEQ_CST);
+            pthread_mutex_unlock(&b->mu);
+            return;
+        }
+        me->wait_addr = mx;
+        dex_g_enqueue(&b->head, &b->tail, me);
+        dex_g_park_unlock(&b->mu);
+    }
+}
+
+static void dex_g_mutex_unlock(pthread_mutex_t* mx) {
+    pthread_mutex_unlock(mx);
+    DexGMutexBucket* b = dex_g_mutex_bucket(mx);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (__atomic_load_n(&b->waiters, __ATOMIC_SEQ_CST) == 0) return;
+    pthread_mutex_lock(&b->mu);
+    /* One woken waiter at a time per mutex (Go's mutexWoken): with a short
+     * critical section, every unlock waking another left tasks waking only to
+     * find it taken again, four times slower than a plain lock. */
+    for (DexGTask* w = b->pending; w; w = w->pend_next) {
+        if (w->wait_addr == mx) {
+            pthread_mutex_unlock(&b->mu);
+            return;
+        }
+    }
+    DexGTask* prev = NULL;
+    for (DexGTask* t = b->head; t; prev = t, t = t->next) {
+        if (t->wait_addr != mx) continue;
+        if (prev) prev->next = t->next; else b->head = t->next;
+        if (b->tail == t) b->tail = prev;
+        t->next = NULL;
+        __atomic_sub_fetch(&b->waiters, 1, __ATOMIC_SEQ_CST);
+        t->woken = 1;
+        t->pend_next = b->pending;
+        b->pending = t;
+        dex_g_ready(t);
+        break;
+    }
+    pthread_mutex_unlock(&b->mu);
 }
 
 static void dex_g_spawn(void (*fn)(void*), void* arg) {

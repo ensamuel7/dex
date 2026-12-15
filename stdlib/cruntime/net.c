@@ -1,3 +1,10 @@
+/* Identity outside green builds, where green.c defines them first. */
+#ifndef DEX_G_BLOCKING
+#define DEX_G_BLOCKING(call) (call)
+#endif
+#ifndef DEX_G_MAYBLOCK
+#define DEX_G_MAYBLOCK(call) (call)
+#endif
 #include <string.h>
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -19,7 +26,7 @@ static DexArrayString* dex_net_resolve(const char* host) {
     hints.ai_socktype = SOCK_STREAM;
 
     struct addrinfo* found = NULL;
-    if (getaddrinfo(host, NULL, &hints, &found) != 0) return out;
+    if (DEX_G_BLOCKING(getaddrinfo(host, NULL, &hints, &found)) != 0) return out;
 
     char seen[16][INET6_ADDRSTRLEN];
     int count = 0;

@@ -320,10 +320,10 @@ func (g *Generator) Generate(program *ast.Program) string {
 	}
 
 	// Emit concurrency runtime
+	if g.greenMain() {
+		out.WriteString("#define DEX_GREEN 1\n")
+	}
 	if g.usesConcurrency {
-		if g.green {
-			out.WriteString("#define DEX_GREEN 1\n")
-		}
 		out.WriteString(ConcurrencyRuntime)
 	}
 

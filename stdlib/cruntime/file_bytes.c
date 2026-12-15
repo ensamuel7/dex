@@ -1,3 +1,10 @@
+/* Identity outside green builds, where green.c defines them first. */
+#ifndef DEX_G_BLOCKING
+#define DEX_G_BLOCKING(call) (call)
+#endif
+#ifndef DEX_G_MAYBLOCK
+#define DEX_G_MAYBLOCK(call) (call)
+#endif
 
 // === Binary-safe file I/O ===
 //
@@ -162,7 +169,7 @@ int dex_file_put_url(const char* path, const char* url, const char* headers) {
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, dex_put_discard);
     if (list) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, list);
 
-    CURLcode res = curl_easy_perform(curl);
+    CURLcode res = DEX_G_BLOCKING(curl_easy_perform(curl));
     long status = 0;
     if (res == CURLE_OK) curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
 

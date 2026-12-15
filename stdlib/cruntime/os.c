@@ -1,3 +1,10 @@
+/* Identity outside green builds, where green.c defines them first. */
+#ifndef DEX_G_BLOCKING
+#define DEX_G_BLOCKING(call) (call)
+#endif
+#ifndef DEX_G_MAYBLOCK
+#define DEX_G_MAYBLOCK(call) (call)
+#endif
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -68,7 +75,7 @@ static char* dex_os_read_fd(int fd, size_t* out_len) {
     size_t cap = 0;
     char chunk[4096];
     ssize_t n;
-    while ((n = read(fd, chunk, sizeof(chunk))) > 0) {
+    while ((n = DEX_G_BLOCKING(read(fd, chunk, sizeof(chunk)))) > 0) {
         if (len + (size_t)n > cap) {
             cap = (len + (size_t)n) * 2;
             char* new_buf = dex_xrealloc(buf, cap + 1);
@@ -267,7 +274,7 @@ static Dex_ExecResult dex_os_spawn(char* const* argv, int timeout_ms, const char
             if (fds[i].fd < 0) continue;
             if (fds[i].revents & (POLLIN | POLLHUP)) {
                 char chunk[4096];
-                ssize_t n = read(fds[i].fd, chunk, sizeof(chunk));
+                ssize_t n = DEX_G_BLOCKING(read(fds[i].fd, chunk, sizeof(chunk)));
                 if (n > 0 && sink >= 0) {
                     ssize_t off = 0;
                     while (off < n) {
@@ -301,12 +308,12 @@ static Dex_ExecResult dex_os_spawn(char* const* argv, int timeout_ms, const char
     // gets the rest of its grace period and then SIGKILL.
     int status = 0;
     if (result.timedOut) {
-        for (int tries = 0; tries < 20 && waitpid(pid, &status, WNOHANG) == 0; tries++) {
+        for (int tries = 0; tries < 20 && DEX_G_BLOCKING(waitpid(pid, &status, WNOHANG)) == 0; tries++) {
             usleep(100000);
         }
         kill(-pid, SIGKILL);
     }
-    waitpid(pid, &status, 0);
+    DEX_G_BLOCKING(waitpid(pid, &status, 0));
     if (fds[2].fd >= 0) close(fds[2].fd);
     if (masked) {
         // A SIGPIPE raised by our own write is pending on this thread; it is

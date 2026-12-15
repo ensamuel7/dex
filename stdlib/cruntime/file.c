@@ -1,3 +1,10 @@
+/* Identity outside green builds, where green.c defines them first. */
+#ifndef DEX_G_BLOCKING
+#define DEX_G_BLOCKING(call) (call)
+#endif
+#ifndef DEX_G_MAYBLOCK
+#define DEX_G_MAYBLOCK(call) (call)
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -144,7 +151,7 @@ const char* dex_file_upload(const char* path, const char* url) {
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, dex_upload_write_cb);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &response);
 
-    CURLcode res = curl_easy_perform(curl);
+    CURLcode res = DEX_G_BLOCKING(curl_easy_perform(curl));
     curl_mime_free(mime);
     curl_easy_cleanup(curl);
 

@@ -1,3 +1,10 @@
+/* Identity outside green builds, where green.c defines them first. */
+#ifndef DEX_G_BLOCKING
+#define DEX_G_BLOCKING(call) (call)
+#endif
+#ifndef DEX_G_MAYBLOCK
+#define DEX_G_MAYBLOCK(call) (call)
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -574,7 +581,7 @@ static void dex_ws_worker_func(void* arg) {
     free(item);
 
     /* Signal event loop that this connection is ready to read again */
-    pthread_mutex_lock(&srv->completed_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&srv->completed_mutex));
     conn->next = srv->completed_head;
     srv->completed_head = conn;
     pthread_mutex_unlock(&srv->completed_mutex);
@@ -629,7 +636,7 @@ static void dex_ws_ev_close_conn(DexWsConn* conn) {
 
 /* Try to flush queued write items. Returns 0 if all flushed, 1 if more to write, -1 on error. */
 static int dex_ws_flush_writes(DexWsConn* conn) {
-    pthread_mutex_lock(&conn->write_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&conn->write_mutex));
     while (conn->write_head) {
         DexWsWriteItem* item = conn->write_head;
         int remaining = item->len - item->pos;
@@ -759,6 +766,9 @@ void dex_ws_listen(int port) {
 /* Bound to one IPv4 address ("127.0.0.1"), or every one for NULL, "" or "0.0.0.0":
  * a server behind a proxy on the same machine need not answer on the others. */
 void dex_ws_listen_host(const char* host, int port) {
+#ifdef DEX_GREEN
+    dex_g_lock_thread();
+#endif
     signal(SIGPIPE, SIG_IGN);
     signal(SIGINT, dex_ws_shutdown_handler);
     signal(SIGTERM, dex_ws_shutdown_handler);
@@ -860,7 +870,7 @@ void dex_ws_listen_host(const char* host, int port) {
                     return;
                 }
 
-                pthread_mutex_lock(&srv->completed_mutex);
+                DEX_G_MAYBLOCK(pthread_mutex_lock(&srv->completed_mutex));
                 DexWsConn* completed = srv->completed_head;
                 srv->completed_head = NULL;
                 pthread_mutex_unlock(&srv->completed_mutex);
@@ -878,7 +888,7 @@ void dex_ws_listen_host(const char* host, int port) {
                     }
                     /* Re-register for read (and write if pending) */
                     int ev_flags = DEX_EV_READ;
-                    pthread_mutex_lock(&completed->write_mutex);
+                    DEX_G_MAYBLOCK(pthread_mutex_lock(&completed->write_mutex));
                     if (completed->write_head) ev_flags |= DEX_EV_WRITE;
                     pthread_mutex_unlock(&completed->write_mutex);
                     dex_ev_add(srv->loop, completed->fd, ev_flags, completed);
@@ -895,7 +905,7 @@ void dex_ws_listen_host(const char* host, int port) {
                             dex_ws_ev_finish_close(wc);
                             continue;
                         }
-                        pthread_mutex_lock(&wc->write_mutex);
+                        DEX_G_MAYBLOCK(pthread_mutex_lock(&wc->write_mutex));
                         int has_writes = (wc->write_head != NULL);
                         pthread_mutex_unlock(&wc->write_mutex);
                         if (has_writes) {
@@ -1116,13 +1126,13 @@ Dex_Conn dex_ws_connect(const char* url) {
     hints.ai_socktype = SOCK_STREAM;
 
     struct addrinfo* res = NULL;
-    if (getaddrinfo(host, portstr, &hints, &res) != 0 || !res) return conn;
+    if (DEX_G_BLOCKING(getaddrinfo(host, portstr, &hints, &res)) != 0 || !res) return conn;
 
     int fd = -1;
     for (struct addrinfo* ai = res; ai; ai = ai->ai_next) {
         fd = socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
         if (fd < 0) continue;
-        if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0) break;
+        if (DEX_G_BLOCKING(connect(fd, ai->ai_addr, ai->ai_addrlen)) == 0) break;
         close(fd);
         fd = -1;
     }
@@ -1144,7 +1154,7 @@ Dex_Conn dex_ws_connect(const char* url) {
             close(fd);
             return conn;
         }
-        if (SSL_connect(ssl_ptr) <= 0) {
+        if (DEX_G_BLOCKING(SSL_connect(ssl_ptr)) <= 0) {
             long verdict = SSL_get_verify_result(ssl_ptr);
             if (verdict != X509_V_OK) {
                 fprintf(stderr, "[ws] refusing wss://%s: %s\n",
@@ -1251,7 +1261,7 @@ void dex_ws_send(Dex_Conn conn, const char* msg) {
         item->pos = 0;
         item->next = NULL;
 
-        pthread_mutex_lock(&wc->write_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&wc->write_mutex));
         if (wc->write_tail) {
             wc->write_tail->next = item;
         } else {

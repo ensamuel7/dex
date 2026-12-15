@@ -1,3 +1,10 @@
+/* Identity outside green builds, where green.c defines them first. */
+#ifndef DEX_G_BLOCKING
+#define DEX_G_BLOCKING(call) (call)
+#endif
+#ifndef DEX_G_MAYBLOCK
+#define DEX_G_MAYBLOCK(call) (call)
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -208,7 +215,7 @@ static int dex_db_result_hint = 0;
  * statements and frees them in order finds each free slot at once instead of
  * walking past all the ones still held. */
 static int dex_db_result_reserve(void) {
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     int slot = -1;
     for (int n = 0; n < DEX_DB_MAX_RESULTS; n++) {
         int i = (dex_db_result_hint + n) % DEX_DB_MAX_RESULTS;
@@ -317,7 +324,7 @@ static unsigned int dex_db_stmt_seq = 0;
 // Gives a statement its own server-side name, once.
 static void dex_db_pg_name_stmt(DexDbStmt* s) {
     if (s->pg_stmt_name[0]) return;
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     unsigned int seq = ++dex_db_stmt_seq;
     pthread_mutex_unlock(&dex_db_mutex);
     snprintf(s->pg_stmt_name, sizeof(s->pg_stmt_name), "dex_ps_%u", seq);
@@ -357,7 +364,7 @@ static int dex_db_pg_revive(DexDbPool* pool, int entry) {
         pool->connections[entry] = NULL;
     }
 
-    pg = PQconnectdb(pool->dsn);
+    pg = DEX_G_BLOCKING(PQconnectdb(pool->dsn));
     if (PQstatus(pg) != CONNECTION_OK) {
         fprintf(stderr, "db: reconnect failed: %s", PQerrorMessage(pg));
         PQfinish(pg);
@@ -373,7 +380,7 @@ static int dex_db_pg_revive(DexDbPool* pool, int entry) {
 // database cannot be reached at all. Blocks while every entry is busy.
 static int dex_db_pool_acquire(DexDbPool* pool) {
     dex_db_pipe_collect(pool);
-    pthread_mutex_lock(&pool->lock);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&pool->lock));
     int entry = -1;
     while (entry < 0) {
         for (int i = 0; i < pool->size; i++) {
@@ -384,13 +391,13 @@ static int dex_db_pool_acquire(DexDbPool* pool) {
             }
         }
         if (entry < 0) {
-            pthread_cond_wait(&pool->available, &pool->lock);
+            DEX_G_MAYBLOCK(pthread_cond_wait(&pool->available, &pool->lock));
         }
     }
     pthread_mutex_unlock(&pool->lock);
 
     if (!dex_db_pg_revive(pool, entry)) {
-        pthread_mutex_lock(&pool->lock);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&pool->lock));
         pool->in_use[entry] = 0;
         pthread_cond_signal(&pool->available);
         pthread_mutex_unlock(&pool->lock);
@@ -405,9 +412,9 @@ static int dex_db_pool_acquire(DexDbPool* pool) {
 static int dex_db_pool_acquire_entry(DexDbPool* pool, int entry) {
     if (entry < 0 || entry >= pool->size) return 0;
     dex_db_pipe_collect(pool);
-    pthread_mutex_lock(&pool->lock);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&pool->lock));
     while (pool->in_use[entry]) {
-        pthread_cond_wait(&pool->available, &pool->lock);
+        DEX_G_MAYBLOCK(pthread_cond_wait(&pool->available, &pool->lock));
     }
     pool->in_use[entry] = 1;
     pthread_mutex_unlock(&pool->lock);
@@ -416,7 +423,7 @@ static int dex_db_pool_acquire_entry(DexDbPool* pool, int entry) {
 
 static void dex_db_pool_release(DexDbPool* pool, int entry) {
     if (entry < 0) return;
-    pthread_mutex_lock(&pool->lock);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&pool->lock));
     pool->in_use[entry] = 0;
     pthread_cond_signal(&pool->available);
     pthread_mutex_unlock(&pool->lock);
@@ -567,7 +574,7 @@ static void dex_db_cache_drop(PGconn* pg, DexDbCached* it, int deallocate) {
     if (deallocate) {
         char sql[48];
         snprintf(sql, sizeof(sql), "DEALLOCATE %s", it->name);
-        PQclear(PQexec(pg, sql));
+        PQclear(DEX_G_BLOCKING(PQexec(pg, sql)));
     }
     free(it->sql);
     it->sql = NULL;
@@ -615,7 +622,7 @@ static PGresult* dex_db_pg_cache_prepare(DexDbPool* pool, int entry, const char*
     }
 
     snprintf(it->name, sizeof(it->name), "dex_qc_%u", __atomic_add_fetch(&dex_db_cached_seq, 1, __ATOMIC_RELAXED));
-    PGresult* pr = PQprepare(pg, it->name, sql, 0, NULL);
+    PGresult* pr = DEX_G_BLOCKING(PQprepare(pg, it->name, sql, 0, NULL));
     if (PQresultStatus(pr) != PGRES_COMMAND_OK) return pr;
     PQclear(pr);
     it->hash = h;
@@ -664,14 +671,14 @@ static PGresult* dex_db_pg_exec_cached(DexDbPool* pool, int entry, const char* s
             }
 
             snprintf(it->name, sizeof(it->name), "dex_qc_%u", __atomic_add_fetch(&dex_db_cached_seq, 1, __ATOMIC_RELAXED));
-            PGresult* pr = PQprepare(pg, it->name, sql, 0, NULL);
+            PGresult* pr = DEX_G_BLOCKING(PQprepare(pg, it->name, sql, 0, NULL));
             if (PQresultStatus(pr) != PGRES_COMMAND_OK) return pr;
             PQclear(pr);
             it->hash = h;
             it->sql = dex_xstrdup(sql);
         }
 
-        PGresult* res = PQexecPrepared(pg, it->name, nparams, values, NULL, NULL, 0);
+        PGresult* res = DEX_G_BLOCKING(PQexecPrepared(pg, it->name, nparams, values, NULL, NULL, 0));
         ExecStatusType st = PQresultStatus(res);
         if (st == PGRES_TUPLES_OK || st == PGRES_COMMAND_OK || attempt == 1) return res;
 
@@ -755,7 +762,7 @@ static _Bool dex_db_mongo_iter_to(const bson_t* doc, int col, bson_iter_t* iter)
 // dex_db_open
 // ==========================================================================
 static int dex_db_open_with(const char* driver, const char* dsn, int single_threaded) {
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     int slot = -1;
     for (int i = 0; i < DEX_DB_MAX_CONNS; i++) {
         if (!dex_db_conns[i]) dex_db_conns[i] = (DexDbConn*)dex_xcalloc(1, sizeof(DexDbConn));
@@ -779,12 +786,12 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
             : sqlite3_open_v2(dsn, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, NULL);
         if (rc != SQLITE_OK) {
             if (db) sqlite3_close(db);
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_conn_at(slot)->driver = DEX_DB_DRIVER_SQLITE;
         dex_db_conn_at(slot)->sqlite_conn = db;
         pthread_mutex_unlock(&dex_db_mutex);
@@ -801,7 +808,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         // A connection only one thread uses at a time needs only one server connection.
         int want = single_threaded ? 1 : dex_db_pool_size();
         for (int i = 0; i < want; i++) {
-            PGconn* pg = PQconnectdb(dsn);
+            PGconn* pg = DEX_G_BLOCKING(PQconnectdb(dsn));
             if (PQstatus(pg) != CONNECTION_OK) {
                 PQfinish(pg);
                 // Close any connections already opened
@@ -810,7 +817,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
                 }
                 pthread_mutex_destroy(&pool->lock);
                 pthread_cond_destroy(&pool->available);
-                pthread_mutex_lock(&dex_db_mutex);
+                DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
                 memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
                 pthread_mutex_unlock(&dex_db_mutex);
                 return -1;
@@ -821,7 +828,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
             pool->generation[i] = 1;
         }
         pool->size = want;
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_conn_at(slot)->driver = DEX_DB_DRIVER_POSTGRES;
         pthread_mutex_unlock(&dex_db_mutex);
         return slot;
@@ -831,7 +838,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
     } else if (strcmp(driver, "mysql") == 0) {
         MYSQL* my = mysql_init(NULL);
         if (!my) {
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
@@ -844,14 +851,14 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         const char* db_param = dbname[0] ? dbname : NULL;
         const char* pass_param = password[0] ? password : NULL;
 
-        if (!mysql_real_connect(my, host, user, pass_param, db_param, port, NULL, 0)) {
+        if (!DEX_G_BLOCKING(mysql_real_connect(my, host, user, pass_param, db_param, port, NULL, 0))) {
             mysql_close(my);
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_conn_at(slot)->driver = DEX_DB_DRIVER_MYSQL;
         dex_db_conn_at(slot)->mysql_conn = my;
         pthread_mutex_unlock(&dex_db_mutex);
@@ -866,7 +873,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         }
         mongoc_client_t* client = mongoc_client_new(dsn);
         if (!client) {
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
@@ -876,7 +883,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
         mongoc_uri_t* uri = mongoc_uri_new(dsn);
         const char* dbname = uri ? mongoc_uri_get_database(uri) : NULL;
 
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_conn_at(slot)->driver = DEX_DB_DRIVER_MONGO;
         dex_db_conn_at(slot)->mongo_client = client;
         if (dbname && dbname[0]) {
@@ -891,7 +898,7 @@ static int dex_db_open_with(const char* driver, const char* dsn, int single_thre
 #endif
     }
     // Unknown driver — release the reserved slot
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     memset(dex_db_conn_at(slot), 0, sizeof(DexDbConn));
     pthread_mutex_unlock(&dex_db_mutex);
     return -1;
@@ -932,7 +939,7 @@ int dex_db_exec(int conn, const char* sql) {
         // healthy connection is not retried — it would only fail again.
         int n = -1;
         for (int attempt = 0; attempt < 2; attempt++) {
-            PGresult* res = PQexec(pool->connections[entry], sql);
+            PGresult* res = DEX_G_BLOCKING(PQexec(pool->connections[entry], sql));
             ExecStatusType status = PQresultStatus(res);
             dex_db_pg_note(res, status == PGRES_COMMAND_OK || status == PGRES_TUPLES_OK);
             if (status == PGRES_COMMAND_OK || status == PGRES_TUPLES_OK) {
@@ -955,7 +962,7 @@ int dex_db_exec(int conn, const char* sql) {
 
 #ifdef DEX_HAS_MYSQL
     } else if (c->driver == DEX_DB_DRIVER_MYSQL) {
-        if (mysql_query(c->mysql_conn, sql) != 0) {
+        if (DEX_G_BLOCKING(mysql_query(c->mysql_conn, sql)) != 0) {
             dex_db_mysql_note(mysql_errno(c->mysql_conn), mysql_sqlstate(c->mysql_conn), mysql_error(c->mysql_conn));
             return -1;
         }
@@ -1005,12 +1012,12 @@ int dex_db_query(int conn, const char* sql) {
         sqlite3_stmt* stmt = NULL;
         int rc = sqlite3_prepare_v2(c->sqlite_conn, sql, -1, &stmt, NULL);
         if (rc != SQLITE_OK) {
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(&dex_db_results[slot], 0, sizeof(DexDbResult));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_results[slot].driver = DEX_DB_DRIVER_SQLITE;
         dex_db_results[slot].sqlite_stmt = stmt;
         dex_db_results[slot].sqlite_done = 0;
@@ -1022,7 +1029,7 @@ int dex_db_query(int conn, const char* sql) {
         DexDbPool* pool = &c->pg_pool;
         int entry = dex_db_pool_acquire(pool);
         if (entry < 0) {
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(&dex_db_results[slot], 0, sizeof(DexDbResult));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
@@ -1030,7 +1037,7 @@ int dex_db_query(int conn, const char* sql) {
 
         PGresult* res = NULL;
         for (int attempt = 0; attempt < 2; attempt++) {
-            res = PQexec(pool->connections[entry], sql);
+            res = DEX_G_BLOCKING(PQexec(pool->connections[entry], sql));
             dex_db_pg_note(res, PQresultStatus(res) == PGRES_TUPLES_OK);
             if (PQresultStatus(res) == PGRES_TUPLES_OK) break;
             int broken = dex_db_pg_broken(pool->connections[entry]);
@@ -1049,13 +1056,13 @@ int dex_db_query(int conn, const char* sql) {
         dex_db_pool_release(pool, entry);
 
         if (!res) {
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(&dex_db_results[slot], 0, sizeof(DexDbResult));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
 
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_results[slot].driver = DEX_DB_DRIVER_POSTGRES;
         dex_db_results[slot].pg_result = res;
         dex_db_results[slot].pg_row = -1;
@@ -1068,21 +1075,21 @@ int dex_db_query(int conn, const char* sql) {
 
 #ifdef DEX_HAS_MYSQL
     } else if (c->driver == DEX_DB_DRIVER_MYSQL) {
-        if (mysql_query(c->mysql_conn, sql) != 0) {
+        if (DEX_G_BLOCKING(mysql_query(c->mysql_conn, sql)) != 0) {
             dex_db_mysql_note(mysql_errno(c->mysql_conn), mysql_sqlstate(c->mysql_conn), mysql_error(c->mysql_conn));
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(&dex_db_results[slot], 0, sizeof(DexDbResult));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
         MYSQL_RES* res = mysql_store_result(c->mysql_conn);
         if (!res) {
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(&dex_db_results[slot], 0, sizeof(DexDbResult));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_results[slot].driver = DEX_DB_DRIVER_MYSQL;
         dex_db_results[slot].mysql_result = res;
         pthread_mutex_unlock(&dex_db_mutex);
@@ -1099,7 +1106,7 @@ int dex_db_query(int conn, const char* sql) {
         bson_destroy(filter);
         mongoc_collection_destroy(coll);
 
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_results[slot].driver = DEX_DB_DRIVER_MONGO;
         dex_db_results[slot].mongo_cursor = cursor;
         pthread_mutex_unlock(&dex_db_mutex);
@@ -1107,7 +1114,7 @@ int dex_db_query(int conn, const char* sql) {
 #endif
     }
     // Unknown driver — release the reserved slot
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     memset(&dex_db_results[slot], 0, sizeof(DexDbResult));
     pthread_mutex_unlock(&dex_db_mutex);
     return -1;
@@ -1127,7 +1134,7 @@ _Bool dex_db_next(int rows) {
 
     if (r->driver == DEX_DB_DRIVER_SQLITE) {
         if (r->sqlite_done) return 0;
-        int rc = sqlite3_step(r->sqlite_stmt);
+        int rc = DEX_G_MAYBLOCK(sqlite3_step(r->sqlite_stmt));
         dex_db_sqlite_note(sqlite3_db_handle(r->sqlite_stmt), rc);
         if (rc == SQLITE_ROW) return 1;
         r->sqlite_done = 1;
@@ -1518,7 +1525,7 @@ void dex_db_free(int rows) {
         if (r->mongo_cursor) mongoc_cursor_destroy(r->mongo_cursor);
     }
 #endif
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     memset(r, 0, sizeof(DexDbResult));
     pthread_mutex_unlock(&dex_db_mutex);
 }
@@ -1555,7 +1562,7 @@ void dex_db_close(int conn) {
         if (c->mongo_client) mongoc_client_destroy(c->mongo_client);
     }
 #endif
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     memset(c, 0, sizeof(DexDbConn));
     pthread_mutex_unlock(&dex_db_mutex);
 }
@@ -1567,7 +1574,7 @@ int dex_db_prepare(int conn, const char* sql) {
     if (conn < 0 || conn >= DEX_DB_MAX_CONNS) return -1;
     DexDbConn* c = dex_db_conn_at(conn);
 
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     int slot = -1;
     for (int i = 0; i < DEX_DB_MAX_STMTS; i++) {
         if (dex_db_stmts[i].driver == DEX_DB_DRIVER_NONE) {
@@ -1583,12 +1590,12 @@ int dex_db_prepare(int conn, const char* sql) {
         sqlite3_stmt* stmt = NULL;
         int rc = sqlite3_prepare_v2(c->sqlite_conn, sql, -1, &stmt, NULL);
         if (rc != SQLITE_OK) {
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(&dex_db_stmts[slot], 0, sizeof(DexDbStmt));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_stmts[slot].driver = DEX_DB_DRIVER_SQLITE;
         dex_db_stmts[slot].conn_slot = conn;
         dex_db_stmts[slot].sqlite_stmt = stmt;
@@ -1604,7 +1611,7 @@ int dex_db_prepare(int conn, const char* sql) {
         DexDbPool* pool = &c->pg_pool;
         int entry = dex_db_pool_acquire(pool);
         if (entry < 0) {
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(&dex_db_stmts[slot], 0, sizeof(DexDbStmt));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
@@ -1621,7 +1628,7 @@ int dex_db_prepare(int conn, const char* sql) {
             dex_db_pg_note(res, res == NULL);
         } else {
             dex_db_pg_name_stmt(&dex_db_stmts[slot]);
-            res = PQprepare(pool->connections[entry], dex_db_stmts[slot].pg_stmt_name, sql, 0, NULL);
+            res = DEX_G_BLOCKING(PQprepare(pool->connections[entry], dex_db_stmts[slot].pg_stmt_name, sql, 0, NULL));
             dex_db_pg_note(res, PQresultStatus(res) == PGRES_COMMAND_OK);
             if (PQresultStatus(res) == PGRES_COMMAND_OK) {
                 PQclear(res);
@@ -1632,7 +1639,7 @@ int dex_db_prepare(int conn, const char* sql) {
             fprintf(stderr, "db.prepare error: %s", PQerrorMessage(pool->connections[entry]));
             PQclear(res);
             dex_db_pool_release(pool, entry);
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(&dex_db_stmts[slot], 0, sizeof(DexDbStmt));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
@@ -1640,7 +1647,7 @@ int dex_db_prepare(int conn, const char* sql) {
         unsigned int prepared_at = pool->generation[entry];
         dex_db_pool_release(pool, entry);
 
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_stmts[slot].driver = DEX_DB_DRIVER_POSTGRES;
         dex_db_stmts[slot].conn_slot = conn;
         dex_db_stmts[slot].pg_cached = cached;
@@ -1662,19 +1669,19 @@ int dex_db_prepare(int conn, const char* sql) {
     } else if (c->driver == DEX_DB_DRIVER_MYSQL) {
         MYSQL_STMT* stmt = mysql_stmt_init(c->mysql_conn);
         if (!stmt) {
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(&dex_db_stmts[slot], 0, sizeof(DexDbStmt));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
         if (mysql_stmt_prepare(stmt, sql, strlen(sql)) != 0) {
             mysql_stmt_close(stmt);
-            pthread_mutex_lock(&dex_db_mutex);
+            DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
             memset(&dex_db_stmts[slot], 0, sizeof(DexDbStmt));
             pthread_mutex_unlock(&dex_db_mutex);
             return -1;
         }
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         dex_db_stmts[slot].driver = DEX_DB_DRIVER_MYSQL;
         dex_db_stmts[slot].conn_slot = conn;
         dex_db_stmts[slot].mysql_stmt = stmt;
@@ -1684,7 +1691,7 @@ int dex_db_prepare(int conn, const char* sql) {
     }
 
     // Unsupported driver
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     memset(&dex_db_stmts[slot], 0, sizeof(DexDbStmt));
     pthread_mutex_unlock(&dex_db_mutex);
     return -1;
@@ -1787,7 +1794,7 @@ static int dex_db_my_execute(DexDbStmt* s) {
 
     dex_my_bool update = 1;
     mysql_stmt_attr_set(stmt, STMT_ATTR_UPDATE_MAX_LENGTH, &update);
-    if (mysql_stmt_execute(stmt)) {
+    if (DEX_G_BLOCKING(mysql_stmt_execute(stmt))) {
         dex_db_mysql_note(mysql_stmt_errno(stmt), mysql_stmt_sqlstate(stmt), mysql_stmt_error(stmt));
         free(pb);
         return 0;
@@ -2024,7 +2031,7 @@ _Bool dex_db_step(int stmt_id) {
 
     if (s->driver == DEX_DB_DRIVER_SQLITE) {
         if (s->sqlite_done) return 0;
-        int rc = sqlite3_step(s->sqlite_stmt);
+        int rc = DEX_G_MAYBLOCK(sqlite3_step(s->sqlite_stmt));
         dex_db_sqlite_note(sqlite3_db_handle(s->sqlite_stmt), rc);
         if (rc == SQLITE_ROW) return 1;
         s->sqlite_done = 1;
@@ -2073,7 +2080,7 @@ _Bool dex_db_step(int stmt_id) {
                 // reconnected since it did, and a reconnect takes the server's
                 // copy with it.
                 if (s->prepared_gen[entry] != pool->generation[entry]) {
-                    PGresult* pr = PQprepare(pg, s->pg_stmt_name, s->pg_sql, 0, NULL);
+                    PGresult* pr = DEX_G_BLOCKING(PQprepare(pg, s->pg_stmt_name, s->pg_sql, 0, NULL));
                     dex_db_pg_note(pr, PQresultStatus(pr) == PGRES_COMMAND_OK);
                     if (PQresultStatus(pr) != PGRES_COMMAND_OK) {
                         int broken = dex_db_pg_broken(pg);
@@ -2089,9 +2096,9 @@ _Bool dex_db_step(int stmt_id) {
                     s->prepared_gen[entry] = pool->generation[entry];
                 }
 
-                s->pg_result = PQexecPrepared(pg, s->pg_stmt_name,
+                s->pg_result = DEX_G_BLOCKING(PQexecPrepared(pg, s->pg_stmt_name,
                     s->pg_param_count, (const char* const*)s->pg_param_values,
-                    s->pg_param_lengths, NULL, 0);
+                    s->pg_param_lengths, NULL, 0));
                 ExecStatusType st = PQresultStatus(s->pg_result);
                 dex_db_pg_note(s->pg_result, st == PGRES_TUPLES_OK || st == PGRES_COMMAND_OK);
                 if (st == PGRES_TUPLES_OK || st == PGRES_COMMAND_OK) break;
@@ -2308,7 +2315,7 @@ int dex_db_send(int stmt_id) {
             int entry = dex_db_pool_acquire(pool);
             if (entry < 0 || !PQenterPipelineMode(pool->connections[entry])) {
                 if (entry >= 0) dex_db_pool_release(pool, entry);
-                pthread_mutex_lock(&dex_db_mutex);
+                DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
                 memset(&dex_db_results[rslot], 0, sizeof(DexDbResult));
                 pthread_mutex_unlock(&dex_db_mutex);
                 dex_db_pg_clear_params(s);
@@ -2338,7 +2345,7 @@ int dex_db_send(int stmt_id) {
         }
         dex_db_pg_clear_params(s);
 
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         memset(&dex_db_results[rslot], 0, sizeof(DexDbResult));
         dex_db_results[rslot].driver = DEX_DB_DRIVER_POSTGRES;
         dex_db_results[rslot].pg_row = -1;
@@ -2425,7 +2432,7 @@ void dex_db_finalize(int stmt_id) {
                 // reconnect already took the server's copy with it.
                 if (s->prepared_gen[i] == pool->generation[i] &&
                     !dex_db_pg_broken(pool->connections[i])) {
-                    PGresult* res = PQexec(pool->connections[i], dealloc);
+                    PGresult* res = DEX_G_BLOCKING(PQexec(pool->connections[i], dealloc));
                     if (res) PQclear(res);
                 }
                 s->prepared_gen[i] = 0;
@@ -2443,7 +2450,7 @@ void dex_db_finalize(int stmt_id) {
         if (s->mysql_stmt) mysql_stmt_close(s->mysql_stmt);
     }
 #endif
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     memset(s, 0, sizeof(DexDbStmt));
     pthread_mutex_unlock(&dex_db_mutex);
 }
@@ -2513,7 +2520,7 @@ int dex_db_query_params(int conn, const char* sql, DexArrayString* args) {
     int entry = dex_db_pool_acquire(pool);
     if (entry < 0) {
         free((void*)values);
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         memset(&dex_db_results[slot], 0, sizeof(DexDbResult));
         pthread_mutex_unlock(&dex_db_mutex);
         return -1;
@@ -2525,8 +2532,8 @@ int dex_db_query_params(int conn, const char* sql, DexArrayString* args) {
     for (int attempt = 0; attempt < 2; attempt++) {
         res = dex_db_pg_exec_cached(pool, entry, sql, nparams, values);
         if (!res) {
-            res = PQexecParams(pool->connections[entry], sql, nparams,
-                               NULL, values, NULL, NULL, 0);
+            res = DEX_G_BLOCKING(PQexecParams(pool->connections[entry], sql, nparams,
+                               NULL, values, NULL, NULL, 0));
         }
         dex_db_pg_note(res, PQresultStatus(res) == PGRES_TUPLES_OK);
         if (PQresultStatus(res) == PGRES_TUPLES_OK) break;
@@ -2545,13 +2552,13 @@ int dex_db_query_params(int conn, const char* sql, DexArrayString* args) {
     free((void*)values);
 
     if (!res) {
-        pthread_mutex_lock(&dex_db_mutex);
+        DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
         memset(&dex_db_results[slot], 0, sizeof(DexDbResult));
         pthread_mutex_unlock(&dex_db_mutex);
         return -1;
     }
 
-    pthread_mutex_lock(&dex_db_mutex);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_db_mutex));
     dex_db_results[slot].driver = DEX_DB_DRIVER_POSTGRES;
     dex_db_results[slot].pg_result = res;
     dex_db_results[slot].pg_row = -1;
@@ -2588,8 +2595,8 @@ int dex_db_exec_params(int conn, const char* sql, DexArrayString* args) {
     for (int attempt = 0; attempt < 2; attempt++) {
         PGresult* res = dex_db_pg_exec_cached(pool, entry, sql, nparams, values);
         if (!res) {
-            res = PQexecParams(pool->connections[entry], sql, nparams,
-                               NULL, values, NULL, NULL, 0);
+            res = DEX_G_BLOCKING(PQexecParams(pool->connections[entry], sql, nparams,
+                               NULL, values, NULL, NULL, 0));
         }
         ExecStatusType status = PQresultStatus(res);
         dex_db_pg_note(res, status == PGRES_COMMAND_OK || status == PGRES_TUPLES_OK);

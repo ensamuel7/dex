@@ -1,3 +1,10 @@
+/* Identity outside green builds, where green.c defines them first. */
+#ifndef DEX_G_BLOCKING
+#define DEX_G_BLOCKING(call) (call)
+#endif
+#ifndef DEX_G_MAYBLOCK
+#define DEX_G_MAYBLOCK(call) (call)
+#endif
 // SMTP client.
 //
 // Enough of RFC 5321 to hand one message to one submission server and know
@@ -84,7 +91,7 @@ static SSL_CTX* dex_smtp_ssl_ctx = NULL;
 static pthread_mutex_t dex_smtp_ssl_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static SSL_CTX* dex_smtp_get_ctx(void) {
-    pthread_mutex_lock(&dex_smtp_ssl_lock);
+    DEX_G_MAYBLOCK(pthread_mutex_lock(&dex_smtp_ssl_lock));
     if (!dex_smtp_ssl_ctx) {
         SSL_library_init();
         SSL_load_error_strings();
@@ -156,11 +163,11 @@ static int dex_smtp_fill(DexSmtpSock* s) {
     int n;
 #ifdef DEX_SMTP_TLS
     if (s->ssl) {
-        n = SSL_read((SSL*)s->ssl, s->buf + s->len, (int)(sizeof(s->buf) - s->len));
+        n = DEX_G_BLOCKING(SSL_read((SSL*)s->ssl, s->buf + s->len, (int)(sizeof(s->buf) - s->len)));
     } else
 #endif
     {
-        n = (int)recv(s->fd, s->buf + s->len, sizeof(s->buf) - s->len, 0);
+        n = (int)DEX_G_BLOCKING(recv(s->fd, s->buf + s->len, sizeof(s->buf) - s->len, 0));
     }
     if (n <= 0) return -1;
     s->len += (size_t)n;
@@ -248,7 +255,7 @@ static int dex_smtp_dial(const char* host, int port) {
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(host, portstr, &hints, &res) != 0) return -1;
+    if (DEX_G_BLOCKING(getaddrinfo(host, portstr, &hints, &res)) != 0) return -1;
 
     int fd = -1;
     for (struct addrinfo* a = res; a; a = a->ai_next) {
@@ -260,7 +267,7 @@ static int dex_smtp_dial(const char* host, int port) {
         int flags = fcntl(fd, F_GETFL, 0);
         fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 
-        int rc = connect(fd, a->ai_addr, a->ai_addrlen);
+        int rc = DEX_G_BLOCKING(connect(fd, a->ai_addr, a->ai_addrlen));
         if (rc != 0) {
             if (errno != EINPROGRESS) { close(fd); fd = -1; continue; }
             struct pollfd pfd;
@@ -331,7 +338,7 @@ static int dex_smtp_start_tls(DexSmtpSock* s, const char* host) {
         }
     }
 
-    if (SSL_connect(ssl) <= 0) {
+    if (DEX_G_BLOCKING(SSL_connect(ssl)) <= 0) {
         long verdict = SSL_get_verify_result(ssl);
         if (verdict != X509_V_OK) {
             fprintf(stderr,

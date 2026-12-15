@@ -1,3 +1,10 @@
+/* Identity outside green builds, where green.c defines them first. */
+#ifndef DEX_G_BLOCKING
+#define DEX_G_BLOCKING(call) (call)
+#endif
+#ifndef DEX_G_MAYBLOCK
+#define DEX_G_MAYBLOCK(call) (call)
+#endif
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1234,6 +1241,60 @@ static __thread int dex_http_held_cap = 0;
 static unsigned dex_http_hold_batches = 0;
 static __thread unsigned dex_http_hold_batch = 0;
 static __thread _Bool dex_http_in_hook = 0;
+
+#ifdef DEX_GREEN
+/* A handler runs as a green task and may park part-way (a sleep, a channel, a
+ * held mutex), to resume on another thread: the request in hand and the work
+ * it left for after its response go with it. */
+typedef struct {
+    DexHttpConn* running;
+    DexClosure** after;
+    int after_len, after_cap, in_handler;
+    DexHttpConn** held;
+    int held_len, held_cap;
+    unsigned hold_batch;
+    _Bool in_hook;
+} DexHttpCarry;
+
+static void* dex_http_carry_save(void) {
+    if (!dex_http_running && !dex_http_after_len && !dex_http_in_handler && !dex_http_held_len && !dex_http_in_hook) return NULL;
+    DexHttpCarry* c = (DexHttpCarry*)dex_xmalloc(sizeof(DexHttpCarry));
+    c->running = dex_http_running;
+    c->after = dex_http_after;
+    c->after_len = dex_http_after_len;
+    c->after_cap = dex_http_after_cap;
+    c->in_handler = dex_http_in_handler;
+    c->held = dex_http_held;
+    c->held_len = dex_http_held_len;
+    c->held_cap = dex_http_held_cap;
+    c->hold_batch = dex_http_hold_batch;
+    c->in_hook = dex_http_in_hook;
+    dex_http_running = NULL;
+    dex_http_after = NULL;
+    dex_http_after_len = dex_http_after_cap = dex_http_in_handler = 0;
+    dex_http_held = NULL;
+    dex_http_held_len = dex_http_held_cap = 0;
+    dex_http_in_hook = 0;
+    return c;
+}
+
+static void dex_http_carry_restore(void* box) {
+    DexHttpCarry* c = (DexHttpCarry*)box;
+    free(dex_http_after);
+    free(dex_http_held);
+    dex_http_running = c->running;
+    dex_http_after = c->after;
+    dex_http_after_len = c->after_len;
+    dex_http_after_cap = c->after_cap;
+    dex_http_in_handler = c->in_handler;
+    dex_http_held = c->held;
+    dex_http_held_len = c->held_len;
+    dex_http_held_cap = c->held_cap;
+    dex_http_hold_batch = c->hold_batch;
+    dex_http_in_hook = c->in_hook;
+    free(c);
+}
+#endif
 
 int dex_http_hold(void) {
     DexHttpConn* c = dex_http_running;
@@ -3189,6 +3250,9 @@ static void* dex_http_loop_thread(void* arg) {
  * binding wider than asked is how a service meant for localhost ends up
  * answering the internet. */
 static void dex_listen_on(const char* host, int port) {
+#ifdef DEX_GREEN
+    dex_g_lock_thread();
+#endif
     signal(SIGPIPE, SIG_IGN);
     signal(SIGINT, dex_shutdown_handler);
     signal(SIGTERM, dex_shutdown_handler);
@@ -3208,6 +3272,9 @@ static void dex_listen_on(const char* host, int port) {
         dex_http_listen_fds[dex_http_listen_count++] = fd;
     }
 
+#ifdef DEX_GREEN
+    dex_g_carry_register(dex_http_carry_save, dex_http_carry_restore);
+#endif
     if (!dex_http_inline) {
         dex_http_pool = dex_http_thread_count > 0
             ? dex_pool_create(dex_http_thread_count)
@@ -3435,7 +3502,11 @@ static void dex_http_loop_serve(void) {
                         }
                         conn->state = HTTP_DISPATCHED;
                         dex_ev_del(dex_http_loop, conn->fd);
+#ifdef DEX_GREEN
+                        dex_g_spawn(dex_http_worker_func, conn);
+#else
                         dex_pool_submit(dex_http_pool, dex_http_worker_func, conn);
+#endif
                     }
                 }
             }
@@ -3475,6 +3546,12 @@ static int dex_http_worker_index = -1;
 
 int dex_http_fork(int count) {
     if (dex_http_worker_index >= 0) return dex_http_worker_index;
+#ifdef DEX_GREEN
+    /* As in dex_listen_multi_on: a forked child would have no scheduler. */
+    if (count != 1) fprintf(stderr, "dex: green threads serve from one process; http.fork(%d) runs one\n", count);
+    dex_http_worker_index = 0;
+    return 0;
+#endif
     if (count <= 0) count = (int)sysconf(_SC_NPROCESSORS_ONLN);
     if (count < 1) count = 1;
     if (count > DEX_MAX_WORKERS) count = DEX_MAX_WORKERS;
@@ -3519,6 +3596,15 @@ static void dex_multi_shutdown_handler(int sig) {
 }
 
 static void dex_listen_multi_on(const char* host, int port, int num_workers) {
+#ifdef DEX_GREEN
+    /* fork() copies only the calling thread, so a child would have no
+     * scheduler threads. One process serves on several loops instead. */
+    if (num_workers != 1) {
+        fprintf(stderr, "dex: green threads serve from one process (several event loops); workers ignored\n");
+        dex_listen_on(host, port);
+        return;
+    }
+#endif
     if (num_workers <= 0) {
         num_workers = (int)sysconf(_SC_NPROCESSORS_ONLN);
         if (num_workers < 1) num_workers = 1;
@@ -3829,7 +3915,7 @@ static Dex_HttpResponse dex_http_request_impl(const char* method, const char* ur
     if (hdr_list) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, hdr_list);
 
     Dex_HttpResponse resp;
-    CURLcode res = curl_easy_perform(curl);
+    CURLcode res = DEX_G_BLOCKING(curl_easy_perform(curl));
     if (res == CURLE_OK) {
         long code;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
@@ -4089,7 +4175,7 @@ static Dex_HttpResponse dex_http_stream_impl(const char* method, const char* url
     struct curl_slist* hdr_list = dex_http_header_list(headers);
     if (hdr_list) curl_easy_setopt(curl, CURLOPT_HTTPHEADER, hdr_list);
 
-    CURLcode res = curl_easy_perform(curl);
+    CURLcode res = DEX_G_BLOCKING(curl_easy_perform(curl));
     long code = 0;
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
     char* ct = NULL;
@@ -4265,7 +4351,7 @@ static Dex_HttpResponse dex_http_post_form_impl(const char* url, const char* for
     curl_easy_setopt(curl, CURLOPT_MIMEPOST, mime);
 
     Dex_HttpResponse resp;
-    CURLcode res = curl_easy_perform(curl);
+    CURLcode res = DEX_G_BLOCKING(curl_easy_perform(curl));
     if (res == CURLE_OK) {
         long code;
         curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);

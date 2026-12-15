@@ -187,9 +187,19 @@ func TestUringRings(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	mu.Lock()
-	banner := logs.String()
-	mu.Unlock()
+	// The socket accepts before the server has set up its rings and printed
+	// how many, so wait for the line rather than reading it at once (1 run
+	// in 10 read it empty).
+	var banner string
+	for i := 0; ; i++ {
+		mu.Lock()
+		banner = logs.String()
+		mu.Unlock()
+		if strings.Contains(banner, "listening") || i > 100 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	if strings.Contains(banner, "io_uring unavailable") {
 		t.Skip("io_uring is not available here")
 	}

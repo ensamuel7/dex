@@ -2477,6 +2477,10 @@ quiet. Past 256 tasks running at once it grows only while they are waiting (on
 the network, a sleep, a child process, a loop that never returns) rather than
 computing, since more threads than cores would only take turns. Past 4096, a
 new spawn waits for one to finish, and the program says so once on stderr.
+Before 0.9.72 that limit was 256; a program that counted on it to bound how
+many tasks hold something at once, such as database connections, can build
+with `DEX_CFLAGS=-DDEX_SPAWN_MAX_THREADS=256`, though a `mutex` or a channel
+used as a semaphore says so in the code.
 
 ### send
 

@@ -3,9 +3,10 @@
 //
 // The spawn pool stopped at 256 threads, so 10,000 outbound requests ran in
 // waves of 256. Past 256 it now grows only while its threads are blocked
-// rather than busy. Here 600 tasks each sleep until all 600 have started,
-// which the old pool could never reach. The watchdog, spawned first, turns
-// that hang into a failure after 10 seconds.
+// rather than busy. Here 300 tasks each sleep until all 300 have started,
+// which the old pool could never reach (300, not more: valgrind allows 500
+// threads). The watchdog, spawned first, turns that hang into a failure
+// after 10 seconds.
 import "fmt"
 import "os"
 import "time"
@@ -33,7 +34,7 @@ fn isFinished(): bool {
 }
 
 fn main(): void {
-    let n: int = 600
+    let n: int = 300
 
     spawn {
         let waited: int = 0
@@ -43,7 +44,7 @@ fn main(): void {
         }
 
         if (!isFinished()) {
-            fmt.println("spawn_blocked_test: only ${startedCount()} of 600 tasks started")
+            fmt.println("spawn_blocked_test: only ${startedCount()} of 300 tasks started")
             os.exit(1)
         }
     }

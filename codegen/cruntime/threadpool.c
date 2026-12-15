@@ -36,6 +36,7 @@
  * threads it starts before letting submitters at the lock again. */
 #define DEX_POOL_TICK_US 1000
 #define DEX_POOL_GROW_BATCH 64
+#define DEX_POOL_SPARE 1024
 
 static inline void dex_cpu_relax(void) {
 #if defined(__x86_64__) || defined(__i386__)
@@ -76,6 +77,11 @@ typedef struct {
     unsigned long   taken;        /* items workers have taken, ever */
     int             spinning;     /* idle workers polling for work, not parked */
     int             spin_limit;   /* most that may poll at once */
+    int             parked;       /* idle workers asleep on cond */
+    int             waking;       /* signalled, not yet back from the wait */
+    int             chain;        /* wake one seeker at a time (see dex_pool_wake_locked) */
+    DexWorkItem*    spare;        /* finished items for submit to reuse */
+    int             spare_len;
     int             pending;      /* items queued, not yet taken */
     int             warned;       /* cap warning printed */
     const char*     busy;         /* what the cap warning says is running */
@@ -150,6 +156,19 @@ typedef struct {
     int            slot;
 } DexElasticArg;
 
+/* Wake a parked worker for queued work, unless enough are already polling or
+ * on their way: at most spin_limit look for work at once, and each that finds
+ * some wakes the next while work remains (as Go's scheduler does). A burst of
+ * 64 tiny spawns woke a thread each, 4.3 us a spawn against Go's 0.8; most of
+ * it was the kernel's wake-ups. Caller holds pool->mutex. */
+static void dex_pool_wake_locked(DexThreadPool* pool) {
+    int seeking = pool->spinning + pool->waking;
+    if (pool->pending > seeking && seeking < pool->spin_limit && pool->parked > pool->waking) {
+        pool->waking++;
+        pthread_cond_signal(&pool->cond);
+    }
+}
+
 static void* dex_pool_elastic_worker(void* arg) {
     DexElasticArg a = *(DexElasticArg*)arg;
     free(arg);
@@ -166,6 +185,7 @@ static void* dex_pool_elastic_worker(void* arg) {
     pool->starting--;
     for (;;) {
         int timed_out = 0;
+        int sought = 0;
         pool->idle++;
         /* Work tends to arrive in bursts (a request's relations, spawned a
          * microsecond apart), so look for the next item briefly before parking:
@@ -176,6 +196,7 @@ static void* dex_pool_elastic_worker(void* arg) {
          * and drops before the queue is looked at again, which is what lets a
          * submitter skip the wake when a poller will take its item. */
         if (!pool->head && !pool->shutdown && pool->spinning < pool->spin_limit) {
+            sought = 1;
             pool->spinning++;
             pthread_mutex_unlock(&pool->mutex);
             for (int spin = 0; spin < DEX_POOL_SPIN && !__atomic_load_n(&pool->head, __ATOMIC_RELAXED); spin++) {
@@ -185,6 +206,8 @@ static void* dex_pool_elastic_worker(void* arg) {
             pool->spinning--;
         }
         while (!pool->head && !pool->shutdown && !timed_out) {
+            sought = 1;
+            pool->parked++;
             if (extra) {
                 struct timeval now;
                 struct timespec until;
@@ -196,6 +219,11 @@ static void* dex_pool_elastic_worker(void* arg) {
             } else {
                 pthread_cond_wait(&pool->cond, &pool->mutex);
             }
+            pool->parked--;
+            /* Which wait a signal ended is not known; counting any return
+             * against it can only undercount, which costs a wake, never one
+             * that is owed. */
+            if (pool->waking > 0) pool->waking--;
         }
         pool->idle--;
         if (!pool->head) {
@@ -213,12 +241,23 @@ static void* dex_pool_elastic_worker(void* arg) {
         if (!pool->head) pool->tail = NULL;
         pool->pending--;
         pool->taken++;
+        /* A worker that went looking and found work passes the search on. */
+        if (sought && pool->chain) dex_pool_wake_locked(pool);
         pthread_mutex_unlock(&pool->mutex);
 
         item->func(item->arg);
-        free(item);
 
         pthread_mutex_lock(&pool->mutex);
+        /* Kept for the next submit rather than freed: an item made on the
+         * submitting thread and freed on this one took glibc's slow path
+         * between threads, and its arena lock, on every spawn. */
+        if (pool->spare_len < DEX_POOL_SPARE) {
+            item->next = pool->spare;
+            pool->spare = item;
+            pool->spare_len++;
+        } else {
+            free(item);
+        }
     }
     return NULL;
 }
@@ -300,11 +339,19 @@ static double dex_pool_seconds(clockid_t clock) {
  * four server processes on four cores each read under their share (the
  * kernel's network time is no one's), and instant handlers grew 20-60 threads
  * a process and lost a quarter of their throughput. */
+/* Whether queued work may be stuck behind blocked workers: more than the idle
+ * ones can take, or, in a chained pool, more than the ones looking for work
+ * while others are parked. Caller holds pool->mutex. */
+static int dex_pool_backlog_locked(DexThreadPool* pool) {
+    if (pool->pending > pool->idle + pool->starting && pool->live < pool->max_threads) return 1;
+    return pool->chain && pool->pending > pool->spinning + pool->waking && pool->parked > pool->waking;
+}
+
 static void* dex_pool_monitor(void* arg) {
     DexThreadPool* pool = (DexThreadPool*)arg;
     pthread_mutex_lock(&pool->mutex);
     while (!pool->shutdown) {
-        if (pool->pending <= pool->idle + pool->starting || pool->live >= pool->max_threads) {
+        if (!dex_pool_backlog_locked(pool)) {
             pthread_cond_wait(&pool->monitor_cond, &pool->mutex);
             continue;
         }
@@ -323,6 +370,12 @@ static void* dex_pool_monitor(void* arg) {
 #ifdef DEX_HAS_CHANNELS
         if (__atomic_load_n(&dex_chan_full_waiters, __ATOMIC_RELAXED) * 2 >= pool->live - pool->idle - pool->starting) continue;
 #endif
+        /* Blocked work: wake every parked worker it needs at once rather than
+         * one after another. */
+        for (int n = pool->pending - pool->spinning - pool->waking; n > 0 && pool->parked > pool->waking; n--) {
+            pool->waking++;
+            pthread_cond_signal(&pool->cond);
+        }
         int want = pool->pending - pool->idle - pool->starting;
         for (int i = 0; i < want && !pool->shutdown; i++) {
             if (!dex_pool_grow_locked(pool)) break;
@@ -365,26 +418,37 @@ static DexThreadPool* dex_pool_create_elastic(int base_threads, int eager, int m
     return pool;
 }
 
-/* Work is waiting and every worker is busy. Caller holds pool->mutex. */
-static void dex_pool_short_locked(DexThreadPool* pool) {
-    if (pool->live < pool->eager || pool->live >= pool->max_threads) {
-        dex_pool_grow_locked(pool);
-    } else if (pool->monitoring) {
+/* Have the monitor look at the queue; 0 when it could not be started. */
+static int dex_pool_watch_locked(DexThreadPool* pool) {
+    if (pool->monitoring) {
         pthread_cond_signal(&pool->monitor_cond);
     } else if (pthread_create(&pool->monitor, NULL, dex_pool_monitor, pool) == 0) {
         pool->monitoring = 1;
     } else {
+        return 0;
+    }
+    return 1;
+}
+
+/* Work is waiting and every worker is busy. Caller holds pool->mutex. */
+static void dex_pool_short_locked(DexThreadPool* pool) {
+    if (pool->live < pool->eager || pool->live >= pool->max_threads || !dex_pool_watch_locked(pool)) {
         dex_pool_grow_locked(pool);
     }
 }
 
 static void dex_pool_submit(DexThreadPool* pool, void (*func)(void*), void* arg) {
-    DexWorkItem* item = (DexWorkItem*)dex_xmalloc(sizeof(DexWorkItem));
+    pthread_mutex_lock(&pool->mutex);
+    DexWorkItem* item = pool->spare;
+    if (item) {
+        pool->spare = item->next;
+        pool->spare_len--;
+    } else {
+        item = (DexWorkItem*)dex_xmalloc(sizeof(DexWorkItem));
+    }
     item->func = func;
     item->arg = arg;
     item->next = NULL;
-
-    pthread_mutex_lock(&pool->mutex);
     if (pool->tail) {
         pool->tail->next = item;
     } else {
@@ -395,8 +459,13 @@ static void dex_pool_submit(DexThreadPool* pool, void (*func)(void*), void* arg)
         pool->pending++;
         /* Every idle worker already has a queued item to take. */
         if (pool->pending > pool->idle + pool->starting) dex_pool_short_locked(pool);
-        /* Every queued item has a poller to take it: no one needs waking. */
-        if (pool->pending > pool->spinning) pthread_cond_signal(&pool->cond);
+        if (pool->chain) {
+            dex_pool_wake_locked(pool);
+            if (dex_pool_backlog_locked(pool)) dex_pool_watch_locked(pool);
+        } else if (pool->pending > pool->spinning) {
+            /* Every queued item has a poller to take it: no one needs waking. */
+            pthread_cond_signal(&pool->cond);
+        }
     } else {
         pthread_cond_signal(&pool->cond);
     }
@@ -445,6 +514,11 @@ static void dex_pool_destroy(DexThreadPool* pool) {
         free(item);
         item = next;
     }
+    for (item = pool->spare; item;) {
+        DexWorkItem* next = item->next;
+        free(item);
+        item = next;
+    }
     pthread_mutex_destroy(&pool->mutex);
     pthread_cond_destroy(&pool->cond);
     if (pool->elastic) pthread_cond_destroy(&pool->monitor_cond);
@@ -462,6 +536,7 @@ static void dex_spawn_pool_create(void) {
     /* Base size from the CPU count as before; grows so a spawn never waits
      * behind tasks that never return (servers, forever loops). */
     _dex_spawn_pool = dex_pool_create_elastic(0, DEX_SPAWN_EAGER_THREADS, DEX_SPAWN_MAX_THREADS, "spawned tasks are running");
+    _dex_spawn_pool->chain = 1;
 }
 
 static void dex_spawn_pool_init(void) {

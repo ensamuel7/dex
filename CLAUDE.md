@@ -1241,11 +1241,41 @@ Measured on the Synteq boxes (dex12-load serving, dex12-load2 driving; suite
 in ~/Learning/PerformanceTest/green-threads, 2026-12-15): 10,000 outbound
 requests at once 4,066 ms to 773 (Go 739); handlers waiting 50 ms at 4,000
 connections 6 to 44k req/s in one process, 310 to 67k in four (Go 72k);
-instant handlers 130k to 137-144k in four (Go 135-137k). What is left: one
-event loop per process caps one process near 44k (several loops in one
-process would need http.c's loop state out of globals), and a spawn costs
-2.4x a goroutine, almost all of it the kernel waking a thread; closing that
-needs per-thread run queues or green threads.
+instant handlers 130k to 137-144k in four (Go 135-137k).
+
+The spawn pool wakes one seeker at a time (`chain`, `dex_pool_wake_locked`):
+a parked worker is signalled only while queued work outnumbers the workers
+polling or already signalled, at most `spin_limit` of them, and a worker
+that went looking and found work wakes the next. `parked`/`waking` count
+under the mutex; any return from a wait counts against `waking`, which can
+only cost an extra wake. Blocked work is the monitor's: when the queue stalls
+with the cores idle it signals every parked worker the work needs at once,
+so tasks that wait (fan-outs, a request's queries) do not start one wake
+after another; a request's four 2 ms subtasks took 2.12 ms either way, and
+at 256 requesters 9.6 ms fell to 6.5. Batches of 64 tiny spawns went from
+5.1 s to 3.0 s a million (Go 0.8 s) with work items reused from `spare`:
+an item made on the submitting thread and freed on a worker took glibc's
+cross-thread path and its arena lock. The handler pools wake as before
+(requests arrive one at a time from the loops, and latency is what counts).
+What is left is the kernel: a parked thread costs a futex wake and a context
+switch that Go's scheduler does without; spawn-then-gather on a 64-slot
+channel (one receive wakes one blocked sender) is 2.5x Go for that reason.
+
+A thread-pool server runs several event loops in one process
+(`dex_http_loop_count`: one per core of its share, at most 8). Each loop's
+epoll, wake pipe, completed list and connection table are thread-local
+(`dex_http_home`, `dex_http_conn_table` allocated per loop, not a static
+array every pool thread would reserve), each connection records its loop
+(`conn->home`) so a worker hands it back there, and the idle sweep only
+sees its own loop's connections. The loops share the listening sockets
+(`DEX_EV_EXCLUSIVE`: EPOLLEXCLUSIVE, so one loop wakes per connection; not
+SO_REUSEPORT, which would let a second instance bind the port) and each
+accepts at most 16 per wake so a burst spreads. inline and uring keep one
+loop, since they promise handlers run one at a time. One process went from
+41-43k to 66-67k req/s at 4,000 waiting connections, as four processes do,
+and instant handlers from 90k to 139k (Go 139k). httpwire passes on Linux
+with io_uring allowed (Docker's default seccomp blocks it, and TestLater,
+TestHoldReply, TestBatchWindow and TestLanes then fail at HEAD as well).
 
 ## Post-Push Checks
 

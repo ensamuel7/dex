@@ -6,6 +6,13 @@
 #include <string.h>
 #include <time.h>
 
+// Threads waiting to send on a full channel. The spawn pool's monitor leaves
+// them out: they wait on a receiver in this process, not on the outside world,
+// so another thread would only wait beside them (10,000 spawns gathering on
+// one channel grew to 4,094 threads).
+#define DEX_HAS_CHANNELS 1
+static int dex_chan_full_waiters = 0;
+
 // === Channel (blocking bounded queue) ===
 typedef struct {
     DexObjHeader hdr;
@@ -61,8 +68,12 @@ DexChan* dex_chan_new(int elem_size, int cap, void (*cleanup)(void*)) {
 
 void dex_chan_send(DexChan* ch, void* val) {
     pthread_mutex_lock(&ch->lock);
-    while (ch->len == ch->cap && !ch->closed) {
-        pthread_cond_wait(&ch->not_full, &ch->lock);
+    if (ch->len == ch->cap && !ch->closed) {
+        __atomic_add_fetch(&dex_chan_full_waiters, 1, __ATOMIC_RELAXED);
+        while (ch->len == ch->cap && !ch->closed) {
+            pthread_cond_wait(&ch->not_full, &ch->lock);
+        }
+        __atomic_sub_fetch(&dex_chan_full_waiters, 1, __ATOMIC_RELAXED);
     }
     if (ch->closed) {
         pthread_mutex_unlock(&ch->lock);

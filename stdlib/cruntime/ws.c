@@ -802,7 +802,8 @@ void dex_ws_listen_host(const char* host, int port) {
     if (!srv) { perror("ws server alloc"); close(server_fd); return; }
     srv->server_fd    = server_fd;
     srv->loop         = dex_ev_create(1024);
-    srv->pool         = dex_pool_create(0);
+    /* Grows while every handler is blocked, as http's does by default. */
+    srv->pool         = dex_pool_create_elastic(0, 0, 4096, "messages are being handled");
     srv->on_message   = dex_ws_on_message;
     srv->on_connect   = dex_ws_on_connect;
     srv->on_disconnect= dex_ws_on_disconnect;

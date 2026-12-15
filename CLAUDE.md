@@ -263,6 +263,11 @@ files or directories.
   never touches the host's. `MODES="asan valgrind"` picks a subset. Linux
   clang's UBSan checks calls through a mismatched function type, which Apple
   clang 17 does not; that is what found the interface vtable casts.
+- TSan on an Ubuntu 24.04 kernel (6.8) dies at start with "unexpected memory
+  mapping": run the program under `setarch $(uname -m) -R`, which a child
+  such as `dex test`'s inherits. On one Mac (2026-12-15) `make tsan` hung its
+  first test in the kernel, unkillable, at HEAD as well; TSan on Linux was
+  what checked the thread pool change below.
 - MSan sees memory written by an uninstrumented library as uninitialised, so
   `run.sh` leaves out programs that link OpenSSL, sqlite, libpq and the like.
 - `make strict-c` builds the suite with `-Wall -Wextra -Wconversion -Werror`,
@@ -1211,6 +1216,36 @@ or a use-after-free, so change them deliberately:
   traversal the first time a callback returns something. `VisitExprInFrame`
   stops at a lambda or spawn body, for an analysis about what happens in *this*
   call — which exceptions escape it, say.
+
+## Thread pools grow when their threads are blocked
+
+`spawn` and, unless `http.threads(n)` fixes a size, the http and ws handler
+pools are elastic (`threadpool.c`). On submit a pool starts a thread at once
+only up to `eager` (256 for spawn, the base size for handlers); past that a
+monitor thread looks once a millisecond while work waits and starts threads
+for it only when the threads are blocked rather than busy: the queue did not
+move past what waited a tick ago, the process used under three quarters of
+its share of the cores (a cgroup `cpu.max` limits the count; a forked http
+worker gets its part), and fewer than half the busy workers wait to send on a
+full channel. Each signal was added for a case that went wrong without it:
+tiny spawns grew a thread each (3x slower), four server processes on four
+cores each read under their share and instant handlers grew 20-60 threads a
+process (a quarter slower), and spawn-then-gather grew to the OS thread limit.
+Only `spin_limit` idle workers poll for work at once (half the cores), and a
+submitter skips the wake when a poller will take its item; a poller leaves the
+count under the mutex before it looks at the queue again, so no item is left
+without a thread. `head` is written atomically because pollers read it
+without the mutex (TSan found that race, older than this).
+
+Measured on the Synteq boxes (dex12-load serving, dex12-load2 driving; suite
+in ~/Learning/PerformanceTest/green-threads, 2026-12-15): 10,000 outbound
+requests at once 4,066 ms to 773 (Go 739); handlers waiting 50 ms at 4,000
+connections 6 to 44k req/s in one process, 310 to 67k in four (Go 72k);
+instant handlers 130k to 137-144k in four (Go 135-137k). What is left: one
+event loop per process caps one process near 44k (several loops in one
+process would need http.c's loop state out of globals), and a spawn costs
+2.4x a goroutine, almost all of it the kernel waking a thread; closing that
+needs per-thread run queues or green threads.
 
 ## Post-Push Checks
 

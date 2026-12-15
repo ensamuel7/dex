@@ -30,6 +30,10 @@
 #define DEX_EV_READ  1
 #define DEX_EV_WRITE 2
 #define DEX_EV_ERROR 4
+/* With dex_ev_add only: of several loops waiting on one descriptor (a shared
+ * listening socket), wake one rather than all. Linux only; elsewhere every
+ * loop wakes and the ones that lose the race find nothing to accept. */
+#define DEX_EV_EXCLUSIVE 8
 
 /* ── Types ───────────────────────────────────────────────────────── */
 
@@ -111,6 +115,9 @@ static int dex_ev_add(DexEventLoop* loop, int fd, int events, void* user_data) {
     ev.data.ptr = user_data;
     if (events & DEX_EV_READ)  ev.events |= EPOLLIN;
     if (events & DEX_EV_WRITE) ev.events |= EPOLLOUT;
+#ifdef EPOLLEXCLUSIVE
+    if (events & DEX_EV_EXCLUSIVE) ev.events |= EPOLLEXCLUSIVE;
+#endif
     return epoll_ctl(loop->epfd, EPOLL_CTL_ADD, fd, &ev);
 #elif defined(__APPLE__)
     struct kevent changes[2];

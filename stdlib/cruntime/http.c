@@ -120,7 +120,7 @@ static int dex_http_shed_point(int cap) {
     if (room > 4096) room = 4096;
     return cap - room;
 }
-static int dex_http_accepting = 1;
+static __thread int dex_http_accepting = 1;
 
 #define DEX_HTTP_MAX_LISTENERS 4
 static int dex_http_extra_ports[DEX_HTTP_MAX_LISTENERS - 1];
@@ -309,9 +309,12 @@ typedef enum {
     HTTP_DONE
 } DexHttpState;
 
+struct DexHttpHome;
+
 typedef struct DexHttpConn {
     int           fd;
     DexHttpState  state;
+    struct DexHttpHome* home;  /* the loop that accepted it, which a worker hands it back to */
 
     /* Read buffer (request accumulation) */
     char*         read_buf;
@@ -354,18 +357,27 @@ typedef struct DexHttpConn {
     char          peer[46];    /* the client's address as text, "" when unknown */
 } DexHttpConn;
 
-/* Global event-loop state for HTTP server */
-static DexEventLoop*  dex_http_loop  = NULL;
+/* Event-loop state. With the thread pool a server runs several loops, each on
+ * its own thread with the connections it accepted (dex_http_loop_count), so
+ * this is per thread; a connection is read, parsed and written only by its
+ * loop, and only its handler runs elsewhere. inline and uring keep one loop:
+ * they promise handlers run one at a time. */
+static __thread DexEventLoop* dex_http_loop = NULL;
 static DexThreadPool* dex_http_pool  = NULL;
-static DexNotifyPipe  dex_http_notify;
+static int dex_http_loop_count = 1;
 
-/* Completed connections queue (worker → event loop) */
-static DexHttpConn*   dex_http_completed_head = NULL;
-static pthread_mutex_t dex_http_completed_mutex = PTHREAD_MUTEX_INITIALIZER;
+/* What a worker needs to hand a finished connection back to its loop. */
+typedef struct DexHttpHome {
+    DexNotifyPipe   notify;
+    DexHttpConn*    completed_head;
+    pthread_mutex_t completed_mutex;
+} DexHttpHome;
+static __thread DexHttpHome* dex_http_home = NULL;
 
-/* Connection table indexed by fd */
+/* This loop's connections indexed by fd, for the idle sweep. Allocated by each
+ * loop: a static array would be reserved again for every thread. */
 #define DEX_HTTP_MAX_FD 65536
-static DexHttpConn*   dex_http_conn_table[DEX_HTTP_MAX_FD];
+static __thread DexHttpConn** dex_http_conn_table = NULL;
 
 static DexHttpConn* dex_http_conn_new(int fd) {
     DexHttpConn* conn = (DexHttpConn*)dex_xcalloc(1, sizeof(DexHttpConn));
@@ -381,7 +393,8 @@ static DexHttpConn* dex_http_conn_new(int fd) {
     conn->header_start = -1;
     conn->keep_alive = 1;
     conn->last_active = time(NULL);
-    if (fd >= 0 && fd < DEX_HTTP_MAX_FD) {
+    conn->home = dex_http_home;
+    if (fd >= 0 && fd < DEX_HTTP_MAX_FD && dex_http_conn_table) {
         dex_http_conn_table[fd] = conn;
     }
     __atomic_add_fetch(&dex_http_live_conns, 1, __ATOMIC_RELAXED);
@@ -457,7 +470,7 @@ static void dex_lane_forget(DexHttpConn* conn);
 static void dex_http_conn_free(DexHttpConn* conn) {
     if (!conn) return;
     if (conn->relay_slot) dex_lane_forget(conn);
-    if (conn->fd >= 0 && conn->fd < DEX_HTTP_MAX_FD && dex_http_conn_table[conn->fd] == conn) {
+    if (conn->fd >= 0 && conn->fd < DEX_HTTP_MAX_FD && dex_http_conn_table && dex_http_conn_table[conn->fd] == conn) {
         dex_http_conn_table[conn->fd] = NULL;
     }
     __atomic_sub_fetch(&dex_http_live_conns, 1, __ATOMIC_RELAXED);
@@ -1651,11 +1664,12 @@ static void dex_http_worker_func(void* arg) {
     dex_http_after_one(conn);
     int after = dex_http_after_len > 0;
     if (after) dex_http_write_now(conn);
-    pthread_mutex_lock(&dex_http_completed_mutex);
-    conn->next = dex_http_completed_head;
-    dex_http_completed_head = conn;
-    pthread_mutex_unlock(&dex_http_completed_mutex);
-    dex_notify_pipe_signal(&dex_http_notify);
+    DexHttpHome* home = conn->home;
+    pthread_mutex_lock(&home->completed_mutex);
+    conn->next = home->completed_head;
+    home->completed_head = conn;
+    pthread_mutex_unlock(&home->completed_mutex);
+    dex_notify_pipe_signal(&home->notify);
     if (after) dex_http_after_run();
 }
 
@@ -3094,8 +3108,9 @@ static void dex_http_pause_accepting(void) {
 }
 
 static void dex_http_resume_accepting(void) {
+    int flags = DEX_EV_READ | (dex_http_loop_count > 1 ? DEX_EV_EXCLUSIVE : 0);
     for (int k = 0; k < dex_http_listen_count; k++) {
-        dex_ev_add(dex_http_loop, dex_http_listen_fds[k], DEX_EV_READ, dex_http_listener_tag(k));
+        dex_ev_add(dex_http_loop, dex_http_listen_fds[k], flags, dex_http_listener_tag(k));
     }
     dex_http_accepting = 1;
 }
@@ -3136,6 +3151,39 @@ static void dex_shutdown_handler(int sig) {
     _exit(0);
 }
 
+/* This thread's loop: its epoll, the pipe workers wake it through, and its
+ * table of connections. */
+static void dex_http_loop_init(void) {
+    dex_http_loop = dex_ev_create(1024);
+    dex_http_home = (DexHttpHome*)dex_xcalloc(1, sizeof(DexHttpHome));
+    pthread_mutex_init(&dex_http_home->completed_mutex, NULL);
+    dex_notify_pipe_init(&dex_http_home->notify);
+    dex_http_conn_table = (DexHttpConn**)dex_xcalloc(DEX_HTTP_MAX_FD, sizeof(DexHttpConn*));
+}
+
+/* How many loops serve a thread-pool server: one reads and parses for about
+ * 40,000 requests a second, so a process with more cores than that keeps up
+ * with gets more, up to its part of the cores when http.listen forked several
+ * (4 cores: 44k requests a second with one, ~67k with four processes). */
+#define DEX_HTTP_MAX_LOOPS 8
+
+static int dex_http_loops_wanted(void) {
+    if (dex_http_inline || dex_http_uring_requested) return 1;
+    int n = (int)(dex_pool_cpus() / dex_http_processes);
+    if (n < 1) n = 1;
+    if (n > DEX_HTTP_MAX_LOOPS) n = DEX_HTTP_MAX_LOOPS;
+    return n;
+}
+
+static void dex_http_loop_serve(void);
+
+static void* dex_http_loop_thread(void* arg) {
+    (void)arg;
+    dex_http_loop_init();
+    dex_http_loop_serve();
+    return NULL;
+}
+
 /* The event loop. host is the interface to bind: NULL or "" is every one, and
  * anything else must be a dotted-quad, which is refused rather than widened —
  * binding wider than asked is how a service meant for localhost ends up
@@ -3160,8 +3208,6 @@ static void dex_listen_on(const char* host, int port) {
         dex_http_listen_fds[dex_http_listen_count++] = fd;
     }
 
-    /* Initialize event loop, thread pool, and notify pipe */
-    dex_http_loop = dex_ev_create(1024);
     if (!dex_http_inline) {
         dex_http_pool = dex_http_thread_count > 0
             ? dex_pool_create(dex_http_thread_count)
@@ -3178,21 +3224,29 @@ static void dex_listen_on(const char* host, int port) {
         dex_http_conn_cap = rl.rlim_cur > 128 ? (int)(rl.rlim_cur - 64) : 64;
     }
     dex_http_shed_at = dex_http_shed_point(dex_http_conn_cap);
-    dex_notify_pipe_init(&dex_http_notify);
-    memset(dex_http_conn_table, 0, sizeof(dex_http_conn_table));
+    dex_http_loop_init();
 
 #ifdef DEX_HTTP_HAVE_URING
     if (dex_http_uring_requested && dex_http_uring_run(server_fd, port) == 0) return;
 #endif
-    dex_http_resume_accepting();
-
-    /* Register notify pipe for worker completions */
-    dex_ev_add(dex_http_loop, dex_http_notify.read_fd, DEX_EV_READ, (void*)(intptr_t)-2);
+    /* Decided before any loop starts, and never changed: each reads it. A
+     * thread that cannot start only means one loop fewer. */
+    dex_http_loop_count = dex_http_loops_wanted();
+    for (int i = 1; i < dex_http_loop_count; i++) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, dex_http_loop_thread, NULL) == 0) pthread_detach(t);
+    }
 
     printf("Dex server listening on port %d", port);
     for (int i = 0; i < dex_http_extra_port_count; i++) printf(", %d", dex_http_extra_ports[i]);
     printf("\n");
     fflush(stdout);
+    dex_http_loop_serve();
+}
+
+static void dex_http_loop_serve(void) {
+    dex_http_resume_accepting();
+    dex_ev_add(dex_http_loop, dex_http_home->notify.read_fd, DEX_EV_READ, (void*)(intptr_t)-2);
 
     DexEvent events[256];
 
@@ -3203,7 +3257,7 @@ static void dex_listen_on(const char* host, int port) {
     time_t last_sweep = time(NULL);
 
     for (;;) {
-        if (!dex_http_accepting && dex_http_live_conns < dex_http_conn_cap) {
+        if (!dex_http_accepting && __atomic_load_n(&dex_http_live_conns, __ATOMIC_RELAXED) < dex_http_conn_cap) {
             dex_http_resume_accepting();
         }
         /* The sweep runs before the wait, never between the wait and the
@@ -3238,8 +3292,13 @@ static void dex_listen_on(const char* host, int port) {
             int listener = dex_http_listener_index(ev->user_data);
             if (listener >= 0) {
                 int lfd = dex_http_listen_fds[listener];
-                for (;;) {
-                    if (dex_http_live_conns >= dex_http_conn_cap) {
+                /* With several loops, take a few and leave the rest to wake
+                 * another (the socket stays readable), so a burst of
+                 * connections spreads over the loops rather than one taking
+                 * them all. */
+                int budget = dex_http_loop_count > 1 ? 16 : INT_MAX;
+                for (; budget > 0; budget--) {
+                    if (__atomic_load_n(&dex_http_live_conns, __ATOMIC_RELAXED) >= dex_http_conn_cap) {
                         dex_http_pause_accepting();
                         break;
                     }
@@ -3264,13 +3323,13 @@ static void dex_listen_on(const char* host, int port) {
 
             /* Notify pipe: drain and process completed connections */
             if (ev->user_data == (void*)(intptr_t)-2) {
-                dex_notify_pipe_drain(&dex_http_notify);
+                dex_notify_pipe_drain(&dex_http_home->notify);
 
                 /* Dequeue all completed connections */
-                pthread_mutex_lock(&dex_http_completed_mutex);
-                DexHttpConn* completed = dex_http_completed_head;
-                dex_http_completed_head = NULL;
-                pthread_mutex_unlock(&dex_http_completed_mutex);
+                pthread_mutex_lock(&dex_http_home->completed_mutex);
+                DexHttpConn* completed = dex_http_home->completed_head;
+                dex_http_home->completed_head = NULL;
+                pthread_mutex_unlock(&dex_http_home->completed_mutex);
 
                 while (completed) {
                     DexHttpConn* next = completed->next;
@@ -3421,6 +3480,7 @@ int dex_http_fork(int count) {
     if (count > DEX_MAX_WORKERS) count = DEX_MAX_WORKERS;
     dex_http_share_port = 1;
     dex_http_worker_index = 0;
+    dex_http_processes = count;
     if (count == 1) return 0;
     signal(SIGPIPE, SIG_IGN);
     pid_t parent = getpid();

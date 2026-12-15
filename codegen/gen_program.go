@@ -321,6 +321,9 @@ func (g *Generator) Generate(program *ast.Program) string {
 
 	// Emit concurrency runtime
 	if g.usesConcurrency {
+		if g.green {
+			out.WriteString("#define DEX_GREEN 1\n")
+		}
 		out.WriteString(ConcurrencyRuntime)
 	}
 
@@ -347,6 +350,12 @@ func (g *Generator) Generate(program *ast.Program) string {
 	// Emit exception runtime (setjmp/longjmp-based)
 	if g.usesExceptions {
 		out.WriteString(ExceptionRuntime)
+	}
+
+	// After the closure and exception runtimes, whose per-thread stacks a
+	// green task carries when it parks, and before the stdlib's, which call it.
+	if g.greenMain() {
+		out.WriteString(GreenRuntime)
 	}
 
 	// Emit built-in Exception struct typedef (before module/user struct typedefs)

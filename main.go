@@ -790,6 +790,9 @@ func configureGen(gen *codegen.Generator) (bool, error) {
 	if profile {
 		gen.EnableProfile()
 	}
+	if os.Getenv("DEX_GREEN") == "1" {
+		gen.EnableGreen()
+	}
 	return memCheck, nil
 }
 

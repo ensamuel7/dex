@@ -47,6 +47,9 @@ var MapRuntime string
 //go:embed cruntime/threadpool.c
 var ThreadPoolRuntime string
 
+//go:embed cruntime/green.c
+var GreenRuntime string
+
 //go:embed cruntime/event_loop.c
 var EventLoopRuntime string
 

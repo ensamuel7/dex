@@ -13,6 +13,19 @@
 #define DEX_HAS_CHANNELS 1
 static int dex_chan_full_waiters = 0;
 
+#ifdef DEX_GREEN
+/* green.c comes later in the file. A green task waits on a channel's own list
+ * and parks; an OS thread (an http handler, the process's own) waits on the
+ * condition variables as before, and each change wakes one of either. */
+typedef struct DexGTask DexGTask;
+static DexGTask* dex_g_current(void);
+static void dex_g_park_unlock(pthread_mutex_t* m);
+static void dex_g_enqueue(DexGTask** head, DexGTask** tail, DexGTask* t);
+static int dex_g_wake_one(DexGTask** head, DexGTask** tail);
+static void dex_g_wake_all(DexGTask** head, DexGTask** tail);
+static void dex_g_sleep(long ms);
+#endif
+
 // === Channel (blocking bounded queue) ===
 typedef struct {
     DexObjHeader hdr;
@@ -30,6 +43,12 @@ typedef struct {
     // a result that came after its receiver gave up waiting, is still owned by
     // the channel and has to go with it.
     void (*cleanup)(void*);
+#ifdef DEX_GREEN
+    DexGTask* g_recv_head;
+    DexGTask* g_recv_tail;
+    DexGTask* g_send_head;
+    DexGTask* g_send_tail;
+#endif
 } DexChan;
 
 static void dex_chan_destroy(void* ptr) {
@@ -58,6 +77,10 @@ DexChan* dex_chan_new(int elem_size, int cap, void (*cleanup)(void*)) {
     ch->head = 0;
     ch->tail = 0;
     ch->closed = 0;
+#ifdef DEX_GREEN
+    ch->g_recv_head = ch->g_recv_tail = NULL;
+    ch->g_send_head = ch->g_send_tail = NULL;
+#endif
     ch->data = dex_xmallocarray((size_t)cap, (size_t)elem_size);
     DEX_PF_BUF_SET(ch, (size_t)elem_size * cap);
     pthread_mutex_init(&ch->lock, NULL);
@@ -71,6 +94,15 @@ void dex_chan_send(DexChan* ch, void* val) {
     if (ch->len == ch->cap && !ch->closed) {
         __atomic_add_fetch(&dex_chan_full_waiters, 1, __ATOMIC_RELAXED);
         while (ch->len == ch->cap && !ch->closed) {
+#ifdef DEX_GREEN
+            DexGTask* me = dex_g_current();
+            if (me) {
+                dex_g_enqueue(&ch->g_send_head, &ch->g_send_tail, me);
+                dex_g_park_unlock(&ch->lock);
+                pthread_mutex_lock(&ch->lock);
+                continue;
+            }
+#endif
             pthread_cond_wait(&ch->not_full, &ch->lock);
         }
         __atomic_sub_fetch(&dex_chan_full_waiters, 1, __ATOMIC_RELAXED);
@@ -82,6 +114,9 @@ void dex_chan_send(DexChan* ch, void* val) {
     memcpy((char*)ch->data + ch->tail * ch->elem_size, val, ch->elem_size);
     ch->tail = (ch->tail + 1) % ch->cap;
     ch->len++;
+#ifdef DEX_GREEN
+    if (!dex_g_wake_one(&ch->g_recv_head, &ch->g_recv_tail))
+#endif
     pthread_cond_signal(&ch->not_empty);
     pthread_mutex_unlock(&ch->lock);
 }
@@ -89,6 +124,15 @@ void dex_chan_send(DexChan* ch, void* val) {
 void dex_chan_recv(DexChan* ch, void* out) {
     pthread_mutex_lock(&ch->lock);
     while (ch->len == 0 && !ch->closed) {
+#ifdef DEX_GREEN
+        DexGTask* me = dex_g_current();
+        if (me) {
+            dex_g_enqueue(&ch->g_recv_head, &ch->g_recv_tail, me);
+            dex_g_park_unlock(&ch->lock);
+            pthread_mutex_lock(&ch->lock);
+            continue;
+        }
+#endif
         pthread_cond_wait(&ch->not_empty, &ch->lock);
     }
     if (ch->len == 0 && ch->closed) {
@@ -99,6 +143,9 @@ void dex_chan_recv(DexChan* ch, void* out) {
     memcpy(out, (char*)ch->data + ch->head * ch->elem_size, ch->elem_size);
     ch->head = (ch->head + 1) % ch->cap;
     ch->len--;
+#ifdef DEX_GREEN
+    if (!dex_g_wake_one(&ch->g_send_head, &ch->g_send_tail))
+#endif
     pthread_cond_signal(&ch->not_full);
     pthread_mutex_unlock(&ch->lock);
 }
@@ -107,6 +154,27 @@ void dex_chan_recv(DexChan* ch, void* out) {
 // 0 when none arrived in time or the channel is closed and empty. ms <= 0 only
 // takes a value already there.
 int dex_chan_recv_for(DexChan* ch, void* out, int ms) {
+#ifdef DEX_GREEN
+    /* Prototype: a green task looks every millisecond rather than parking with
+     * a deadline. */
+    if (dex_g_current()) {
+        for (int waited = 0;; waited++) {
+            pthread_mutex_lock(&ch->lock);
+            if (ch->len > 0) {
+                memcpy(out, (char*)ch->data + ch->head * ch->elem_size, ch->elem_size);
+                ch->head = (ch->head + 1) % ch->cap;
+                ch->len--;
+                if (!dex_g_wake_one(&ch->g_send_head, &ch->g_send_tail)) pthread_cond_signal(&ch->not_full);
+                pthread_mutex_unlock(&ch->lock);
+                return 1;
+            }
+            int closed = ch->closed;
+            pthread_mutex_unlock(&ch->lock);
+            if (closed || waited >= ms) return 0;
+            dex_g_sleep(1);
+        }
+    }
+#endif
     struct timespec until;
     clock_gettime(CLOCK_REALTIME, &until);
     if (ms > 0) {
@@ -138,6 +206,10 @@ int dex_chan_recv_for(DexChan* ch, void* out, int ms) {
 void dex_chan_close(DexChan* ch) {
     pthread_mutex_lock(&ch->lock);
     ch->closed = 1;
+#ifdef DEX_GREEN
+    dex_g_wake_all(&ch->g_recv_head, &ch->g_recv_tail);
+    dex_g_wake_all(&ch->g_send_head, &ch->g_send_tail);
+#endif
     pthread_cond_broadcast(&ch->not_empty);
     pthread_cond_broadcast(&ch->not_full);
     pthread_mutex_unlock(&ch->lock);

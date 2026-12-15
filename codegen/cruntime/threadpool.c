@@ -543,7 +543,16 @@ static void dex_spawn_pool_init(void) {
     pthread_once(&_dex_spawn_pool_once, dex_spawn_pool_create);
 }
 
+#ifdef DEX_GREEN
+static void dex_g_spawn(void (*fn)(void*), void* arg);
+static void dex_g_wait_others(void);
+#endif
+
 static void dex_spawn_pool_shutdown(void) {
+#ifdef DEX_GREEN
+    dex_g_wait_others();
+    return;
+#endif
     if (_dex_spawn_pool) {
         dex_pool_destroy(_dex_spawn_pool);
         _dex_spawn_pool = NULL;
@@ -551,6 +560,10 @@ static void dex_spawn_pool_shutdown(void) {
 }
 
 static void dex_spawn_submit(void (*func)(void*), void* arg) {
+#ifdef DEX_GREEN
+    dex_g_spawn(func, arg);
+    return;
+#endif
     dex_spawn_pool_init();
     dex_pool_submit(_dex_spawn_pool, func, arg);
 }

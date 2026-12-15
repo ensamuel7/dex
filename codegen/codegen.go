@@ -62,6 +62,9 @@ type Generator struct {
 	// allocation can be attributed to the .dx line that made it. Set from
 	// DEX_MEM_CHECK=1, off in every normal build.
 	memCheck bool
+	// green runs spawned tasks, and main, as green threads (DEX_GREEN=1, a
+	// prototype): see cruntime/green.c.
+	green bool
 
 	// profile emits the memory profiler: the same DEX_AT statement markers,
 	// with a per-statement allocation table and a timeline of live bytes in
@@ -310,6 +313,11 @@ func (g *Generator) lookupFunc(module, name string) (*stdlib.FuncDef, bool) {
 // each statement is preceded by a marker naming its .dx source position so a
 // leak or a double release can be reported against it.
 func (g *Generator) EnableMemCheck() { g.memCheck = true }
+
+func (g *Generator) EnableGreen() { g.green = true }
+
+// greenMain reports whether main runs as the first green task.
+func (g *Generator) greenMain() bool { return g.green && g.usesConcurrency }
 
 // EnableProfile turns on the memory profiler for this generation: every
 // statement is preceded by a marker naming its .dx position, every function

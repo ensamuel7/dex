@@ -17,6 +17,12 @@ long dex_time_now_ns() {
 #include <errno.h>
 
 static void dex_sleep_ms(long ms) {
+#ifdef DEX_GREEN
+    if (dex_g_current()) {
+        dex_g_sleep(ms);
+        return;
+    }
+#endif
     if (ms <= 0) return;
     struct timespec ts;
     ts.tv_sec = ms / 1000;

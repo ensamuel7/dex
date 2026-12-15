@@ -52,7 +52,11 @@ func (g *Generator) genFunction(out *strings.Builder, fn *ast.Function) {
 	}
 	name := fn.Name
 
-	if fn.Name == "main" && g.usesOsArgs {
+	if fn.Name == "main" && g.greenMain() {
+		// The real main starts the scheduler and runs this as the first task.
+		out.WriteString("static int _dex_green_body(int argc, char** argv) {\n")
+		out.WriteString("    (void)argc; (void)argv;\n")
+	} else if fn.Name == "main" && g.usesOsArgs {
 		out.WriteString("int main(int argc, char** argv) {\n")
 	} else if fn.ReturnType == ast.TypeString && len(fn.Params) == 0 {
 		out.WriteString(fmt.Sprintf("%s %s(void) {\n", retType, name))
@@ -157,6 +161,9 @@ func (g *Generator) genFunction(out *strings.Builder, fn *ast.Function) {
 	}
 
 	out.WriteString("}\n")
+	if fn.Name == "main" && g.greenMain() {
+		out.WriteString("\nint main(int argc, char** argv) {\n    return dex_green_main(_dex_green_body, argc, argv);\n}\n")
+	}
 }
 
 // emitUnreachableEnd marks the end of a body that always leaves by returning,

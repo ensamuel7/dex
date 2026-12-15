@@ -84,7 +84,13 @@ enum { DEX_G_AFTER_NONE, DEX_G_AFTER_UNLOCK, DEX_G_AFTER_DONE };
 #define DEX_G_P_RUN 0
 #define DEX_G_P_SYSCALL 1
 
-typedef struct DexGWorker {       /* a P */
+/* Ms and Ps are each written all the time by their own thread; sharing a
+ * cache line with a neighbour made every switch fight over it (ping-pong went
+ * from 0.10 s to 0.19 s when Ms became separate small allocations). 128, not
+ * 64: x86 fetches lines in adjacent pairs. */
+#define DEX_G_LINE 128
+
+typedef struct __attribute__((aligned(DEX_G_LINE))) DexGWorker {       /* a P */
     DexGTask*       runnext;
     /* Go's run queue: only the owner adds, at qtail; anyone takes from qhead
      * with a compare-and-swap, so neither side locks. */
@@ -98,7 +104,7 @@ typedef struct DexGWorker {       /* a P */
     unsigned long   sys_seen;     /* the monitor's last look */
 } DexGWorker;
 
-typedef struct DexGM {            /* an OS thread */
+typedef struct __attribute__((aligned(DEX_G_LINE))) DexGM {            /* an OS thread */
     pthread_t       thread;
     void*           sched_sp;     /* the scheduler loop's context */
     DexGWorker*     p;            /* NULL while spare */
@@ -117,15 +123,17 @@ static int             dex_g_nworkers;
 static __thread DexGM* dex_g_m_tls;
 static int             dex_g_nm;
 
-static pthread_mutex_t dex_g_global_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t dex_g_global_mu __attribute__((aligned(DEX_G_LINE))) = PTHREAD_MUTEX_INITIALIZER;
 static DexGTask*       dex_g_global_head;
 static DexGTask*       dex_g_global_tail;
 
 static pthread_mutex_t dex_g_idle_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  dex_g_idle_cond = PTHREAD_COND_INITIALIZER;
-static int             dex_g_idle;      /* workers asleep */
-static int             dex_g_spinning;  /* workers looking for work */
-static long            dex_g_live;      /* tasks started and not finished */
+/* Each on a line of its own: live changes with every spawn and finish, on
+ * every core, and the other two are read on every wake. */
+static int             dex_g_idle __attribute__((aligned(DEX_G_LINE)));      /* workers asleep */
+static int             dex_g_spinning __attribute__((aligned(DEX_G_LINE)));  /* workers looking for work */
+static long            dex_g_live __attribute__((aligned(DEX_G_LINE)));      /* tasks started and not finished */
 
 /* ── Context switch ─────────────────────────────────────────────── */
 
@@ -232,10 +240,12 @@ static size_t dex_g_slab_used = DEX_G_SLAB;
 static long   dex_g_guarded;
 
 /* A worker keeps a few finished stacks for its own spawns, so most take and
- * give no lock; the shared list is for the rest. The link lives in the guard
- * page's place when there is none, else just above it. */
+ * give no lock; the shared list is for the rest. The link lives at the top,
+ * where the finished task's record was: that page is already touched, and one
+ * at the bottom made every task's stack two resident pages instead of one
+ * (100,000 waiting tasks held 830 MB). */
 static size_t dex_g_page;   /* 4 KB on x86-64, 16 KB on Apple's arm64 */
-#define DEX_G_LINK(s) (*(char**)((s) + dex_g_page))
+#define DEX_G_LINK(s) (*(char**)((s) + DEX_GREEN_STACK - sizeof(char*)))
 
 static char* dex_g_stack_take(void) {
     DexGWorker* w = dex_g_self();
@@ -624,8 +634,19 @@ static void* dex_g_m_main(void* arg) {
     return NULL;
 }
 
+static void* dex_g_aligned_zero(size_t size) {
+    size = (size + DEX_G_LINE - 1) & ~(size_t)(DEX_G_LINE - 1);
+    void* mem = aligned_alloc(DEX_G_LINE, size);
+    if (!mem) {
+        fprintf(stderr, "dex: out of memory\n");
+        abort();
+    }
+    memset(mem, 0, size);
+    return mem;
+}
+
 static DexGM* dex_g_new_m(DexGWorker* p) {
-    DexGM* m = (DexGM*)dex_xcalloc(1, sizeof(DexGM));
+    DexGM* m = (DexGM*)dex_g_aligned_zero(sizeof(DexGM));
     m->p = p;
     pthread_cond_init(&m->cond, NULL);
     __atomic_add_fetch(&dex_g_nm, 1, __ATOMIC_RELAXED);
@@ -651,7 +672,7 @@ static void dex_g_handoff(DexGWorker* p) {
 
 /* ── Blocking calls ─────────────────────────────────────────────── */
 
-static int             dex_g_in_syscall;  /* calls inside, across all Ps */
+static int             dex_g_in_syscall __attribute__((aligned(DEX_G_LINE)));  /* calls inside, across all Ps */
 static pthread_mutex_t dex_g_sysmon_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t  dex_g_sysmon_cond = PTHREAD_COND_INITIALIZER;
 
@@ -762,7 +783,7 @@ static void dex_g_start(void) {
     int n = (int)dex_pool_cpus();
     if (n < 1) n = 1;
     dex_g_nworkers = n;
-    dex_g_workers = (DexGWorker*)dex_xcalloc((size_t)n, sizeof(DexGWorker));
+    dex_g_workers = (DexGWorker*)dex_g_aligned_zero((size_t)n * sizeof(DexGWorker));
     for (int i = 0; i < n; i++) {
         dex_g_workers[i].rand = (unsigned)i * 2654435761u + 1;
     }
@@ -804,6 +825,15 @@ void dex_g_task_main(void) {
  * they wait on one of these lists, picked by the mutex's address (as futexes
  * and Go's semaphores do). An unlock that finds no waiters takes no lock. */
 #define DEX_G_MUTEX_BUCKETS 256
+/* Spin before parking as Go's mutex does: four tries 30 pauses apart. 1,000
+ * tasks contending took 84 ms (64 tries a pause apart 237, 16x8 153, 32x16
+ * 175; OS threads 91, Go 135): longer spins only fight over the lock's line. */
+#ifndef DEX_G_MSPIN_ROUNDS
+#define DEX_G_MSPIN_ROUNDS 4
+#endif
+#ifndef DEX_G_MSPIN_PAUSE
+#define DEX_G_MSPIN_PAUSE 30
+#endif
 
 typedef struct {
     pthread_mutex_t mu;
@@ -832,8 +862,8 @@ static void dex_g_mutex_lock(pthread_mutex_t* mx) {
         pthread_mutex_lock(mx);
         return;
     }
-    for (int i = 0; i < 64; i++) {
-        dex_cpu_relax();
+    for (int i = 0; i < DEX_G_MSPIN_ROUNDS; i++) {
+        for (int k = 0; k < DEX_G_MSPIN_PAUSE; k++) dex_cpu_relax();
         if (pthread_mutex_trylock(mx) == 0) return;
     }
     pthread_once(&dex_g_mutex_once, dex_g_mutex_init);

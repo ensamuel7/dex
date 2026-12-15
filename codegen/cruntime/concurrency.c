@@ -43,6 +43,12 @@ typedef struct {
     // a result that came after its receiver gave up waiting, is still owned by
     // the channel and has to go with it.
     void (*cleanup)(void*);
+    // The buffer grows as values wait, up to cap: a spawn's handle (cap 64)
+    // carries one value, and a 64-slot buffer for each spawn, made on one
+    // thread and freed on another, was most of what a spawn cost. The first
+    // value lives in small.
+    int alloc;
+    unsigned char small[16] __attribute__((aligned(16)));
 #ifdef DEX_GREEN
     DexGTask* g_recv_head;
     DexGTask* g_recv_tail;
@@ -55,13 +61,13 @@ static void dex_chan_destroy(void* ptr) {
     DexChan* ch = (DexChan*)ptr;
     if (ch->cleanup) {
         for (int i = 0; i < ch->len; i++) {
-            ch->cleanup((char*)ch->data + ((ch->head + i) % ch->cap) * ch->elem_size);
+            ch->cleanup((char*)ch->data + ((ch->head + i) % ch->alloc) * ch->elem_size);
         }
     }
     pthread_mutex_destroy(&ch->lock);
     pthread_cond_destroy(&ch->not_empty);
     pthread_cond_destroy(&ch->not_full);
-    free(ch->data);
+    if (ch->data != (void*)ch->small) free(ch->data);
 }
 
 static void dex_chan_ptr_elem_cleanup(void* ptr) {
@@ -81,12 +87,36 @@ DexChan* dex_chan_new(int elem_size, int cap, void (*cleanup)(void*)) {
     ch->g_recv_head = ch->g_recv_tail = NULL;
     ch->g_send_head = ch->g_send_tail = NULL;
 #endif
-    ch->data = dex_xmallocarray((size_t)cap, (size_t)elem_size);
-    DEX_PF_BUF_SET(ch, (size_t)elem_size * cap);
+    if (elem_size <= (int)sizeof(ch->small)) {
+        ch->alloc = 1;
+        ch->data = ch->small;
+    } else {
+        ch->alloc = cap < 4 ? cap : 4;
+        ch->data = dex_xmallocarray((size_t)ch->alloc, (size_t)elem_size);
+        DEX_PF_BUF_SET(ch, (size_t)elem_size * ch->alloc);
+    }
     pthread_mutex_init(&ch->lock, NULL);
     pthread_cond_init(&ch->not_empty, NULL);
     pthread_cond_init(&ch->not_full, NULL);
     return ch;
+}
+
+// More room for values waiting, up to cap; the ring is laid out from 0 again.
+// Caller holds ch->lock and has checked len < cap.
+static void dex_chan_grow(DexChan* ch) {
+    int n = ch->alloc * 4;
+    if (n > ch->cap) n = ch->cap;
+    size_t es = (size_t)ch->elem_size;
+    char* d = (char*)dex_xmallocarray((size_t)n, es);
+    for (int i = 0; i < ch->len; i++) {
+        memcpy(d + (size_t)i * es, (char*)ch->data + (size_t)((ch->head + i) % ch->alloc) * es, es);
+    }
+    if (ch->data != (void*)ch->small) free(ch->data);
+    ch->data = d;
+    ch->head = 0;
+    ch->tail = ch->len;
+    ch->alloc = n;
+    DEX_PF_BUF_SET(ch, es * (size_t)n);
 }
 
 void dex_chan_send(DexChan* ch, void* val) {
@@ -111,8 +141,9 @@ void dex_chan_send(DexChan* ch, void* val) {
         pthread_mutex_unlock(&ch->lock);
         return;
     }
+    if (ch->len == ch->alloc) dex_chan_grow(ch);
     memcpy((char*)ch->data + ch->tail * ch->elem_size, val, ch->elem_size);
-    ch->tail = (ch->tail + 1) % ch->cap;
+    ch->tail = (ch->tail + 1) % ch->alloc;
     ch->len++;
 #ifdef DEX_GREEN
     if (!dex_g_wake_one(&ch->g_recv_head, &ch->g_recv_tail))
@@ -141,7 +172,7 @@ void dex_chan_recv(DexChan* ch, void* out) {
         return;
     }
     memcpy(out, (char*)ch->data + ch->head * ch->elem_size, ch->elem_size);
-    ch->head = (ch->head + 1) % ch->cap;
+    ch->head = (ch->head + 1) % ch->alloc;
     ch->len--;
 #ifdef DEX_GREEN
     if (!dex_g_wake_one(&ch->g_send_head, &ch->g_send_tail))
@@ -162,7 +193,7 @@ int dex_chan_recv_for(DexChan* ch, void* out, int ms) {
             pthread_mutex_lock(&ch->lock);
             if (ch->len > 0) {
                 memcpy(out, (char*)ch->data + ch->head * ch->elem_size, ch->elem_size);
-                ch->head = (ch->head + 1) % ch->cap;
+                ch->head = (ch->head + 1) % ch->alloc;
                 ch->len--;
                 if (!dex_g_wake_one(&ch->g_send_head, &ch->g_send_tail)) pthread_cond_signal(&ch->not_full);
                 pthread_mutex_unlock(&ch->lock);
@@ -196,7 +227,7 @@ int dex_chan_recv_for(DexChan* ch, void* out, int ms) {
         return 0;
     }
     memcpy(out, (char*)ch->data + ch->head * ch->elem_size, ch->elem_size);
-    ch->head = (ch->head + 1) % ch->cap;
+    ch->head = (ch->head + 1) % ch->alloc;
     ch->len--;
     pthread_cond_signal(&ch->not_full);
     pthread_mutex_unlock(&ch->lock);

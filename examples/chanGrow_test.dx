@@ -1,0 +1,91 @@
+// A channel's buffer grows as values wait, up to its capacity of 64, and keeps
+// them in order across the growth, however the ring had wrapped.
+//
+// The buffer used to be all 64 slots from the start. It now begins with room
+// for one value (inside the channel, for one of 16 bytes or less) and grows
+// fourfold as values pile up; a send still waits only at 64.
+import "fmt"
+import "str"
+import "num"
+
+struct Big {
+    a: long
+    b: long
+    c: long
+    name: string
+}
+
+fn main(): void {
+    // Wrap the ring at each size before it grows: take some, add more.
+    let ch = channel(int)
+    let next = 0
+    let want = 0
+    for (let round = 0; round < 6; round++) {
+        for (let i = 0; i < 7; i++) {
+            send(ch, next)
+            next += 1
+        }
+
+        for (let i = 0; i < 3; i++) {
+            assert(receive(ch) == want)
+            want += 1
+        }
+    }
+
+    while (want < next) {
+        assert(receive(ch) == want)
+        want += 1
+    }
+
+    // Fill to capacity without a receiver: 64 values, in order.
+    for (let i = 0; i < 64; i++) {
+        send(ch, i)
+    }
+
+    for (let i = 0; i < 64; i++) {
+        assert(receive(ch) == i)
+    }
+
+    // Strings: values still in the channel when it goes are released.
+    let words = channel(string)
+    for (let i = 0; i < 20; i++) {
+        send(words, "word " + str.fromInt(i))
+    }
+
+    for (let i = 0; i < 5; i++) {
+        assert(receive(words) == "word " + str.fromInt(i))
+    }
+
+    // Structs bigger than the inline slot, across a growth and a wrap.
+    let bigs = channel(Big)
+    for (let i = 0; i < 10; i++) {
+        let n: long = num.toLong(i)
+        send(bigs, Big { a: n, b: n * num.toLong(2), c: n * num.toLong(3), name: "big " + str.fromInt(i) })
+    }
+
+    for (let i = 0; i < 4; i++) {
+        let b: Big = receive(bigs)
+        assert(b.a == num.toLong(i))
+        assert(b.name == "big " + str.fromInt(i))
+    }
+
+    for (let i = 10; i < 30; i++) {
+        let n: long = num.toLong(i)
+        send(bigs, Big { a: n, b: n * num.toLong(2), c: n * num.toLong(3), name: "big " + str.fromInt(i) })
+    }
+
+    for (let i = 4; i < 30; i++) {
+        let b: Big = receive(bigs)
+        assert(b.a == num.toLong(i))
+        assert(b.c == num.toLong(i * 3))
+        assert(b.name == "big " + str.fromInt(i))
+    }
+
+    // A spawned task's handle carries its value through the inline slot.
+    let t = spawn {
+        send(41 + 1)
+    }
+    assert(receive(t) == 42)
+
+    fmt.println("chan_grow_test: all assertions passed")
+}

@@ -2482,6 +2482,25 @@ many tasks hold something at once, such as database connections, can build
 with `DEX_CFLAGS=-DDEX_SPAWN_MAX_THREADS=256`, though a `mutex` or a channel
 used as a semaphore says so in the code.
 
+**Green threads (experimental, opt-in).** Building with `DEX_GREEN=1`
+(`DEX_GREEN=1 dex build app.dx`, and likewise `run` and `test`) runs `main` and
+every `spawn` as green threads: tasks with their own 256 KB stacks, scheduled
+onto one thread per core, as Go's goroutines are. A task waiting on a channel,
+a `mutex`, a sleep, the network, a database or a child process gives its core
+to another task instead of holding a thread, so a hundred thousand waiting
+tasks cost a few KB each rather than a thread each. Nothing changes in the
+code. Without the variable, nothing changes in the build either: the green
+runtime is not compiled in.
+
+It is off by default while it is new. Measured on a 4-core server against the
+threaded build, Go and Rust (tokio): message passing and many waiting tasks are
+faster, and an HTTP server holding thousands of slow connections served more
+requests with a fraction of the threads; spawning in bulk is still slower than
+Go. Linux only for now: on macOS `DEX_GREEN=1` builds with threads and says so
+(`DEX_GREEN=force` builds green anyway, for working on the runtime). A program
+that forks its HTTP server into processes (`http.fork`, `http.listenMulti`)
+runs it as one process in a green build, with a note on stderr.
+
 ### send
 
 Send a value from inside a spawn block.

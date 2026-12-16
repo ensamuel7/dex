@@ -341,6 +341,45 @@ An external function whose handle return is declared without `?` goes through
 `dex_handle_require`, so a NULL stops the program at the call that produced it
 rather than at the next C function to receive it.
 
+## Green threads (experimental, `DEX_GREEN=1`)
+
+Opt-in only, and Linux only (macOS builds threads unless `DEX_GREEN=force`).
+Without the variable the compiler emits none of it, so the default build is
+unchanged; keep it that way until it is made the default. The runtime is
+`codegen/cruntime/green.c`, emitted only for a program that spawns or runs an
+event loop (`greenMain`).
+
+- **Shape:** Go's. A P per core (lock-free local run queue, a next slot,
+  stealing, the spinning wake rule) run by Ms (OS threads). A blocking C call
+  is wrapped `DEX_G_BLOCKING` (network, database, child: hands its P on at once
+  when work is queued) or `DEX_G_MAYBLOCK` (often quick: the monitor takes the
+  P after a tick); the call finishes its turn without a P. Both are identity
+  macros outside green builds, defined at the top of each stdlib C file. An
+  event loop calls `dex_g_lock_thread` (Go's LockOSThread). Per-thread state of
+  a later module (http's) moves with a parked task through
+  `dex_g_carry_register`.
+- **Thread-locals are a trap.** A task may resume on another thread, and a
+  compiler treats the thread pointer as constant within a function. Every
+  runtime `__thread` is read through a `noinline` accessor in green builds
+  (`name__at`) with an empty `asm volatile` in it: without the asm GCC proved
+  `return &x;` const and called it once per task, so a task's `defer` went onto
+  another thread's stack, a `defer mu.unlock()` never ran, and spawnBlocked
+  hung (2026-12-16). A new thread-local in the runtime needs the same form.
+- **Parking:** a task is published (wait list, timer) and its lock released
+  before it is off its stack; `leaving` keeps any M from resuming it until the
+  old one has saved it. TSan found the restore racing the save without it.
+- **Stacks:** 256 KB from 64 MB `MAP_NORESERVE` slabs; guard pages on the
+  first 4096 only, the rest checked for overflow as their task leaves. Nothing
+  may fault a fresh stack's page in under `dex_g_stack_mu`: one write there
+  took skynet from 0.56 s to 0.95.
+- **Verify** on Linux: the green tests, `DEX_GREEN=1 dex test .`, and the same
+  under `DEX_SANITIZE=thread` (with `setarch -R`) and `address,undefined`.
+  Green ASan fails `httpAfterResponse` as of 2026-12-16: the test exits with a
+  channel GCC proved unreachable (the code after `os.exit` is dropped), and
+  only the threaded build happens to find a stale pointer to it. macOS with
+  `force` crashed in a bulk-spawn benchmark before the accessor fix and has
+  not been tried since.
+
 ## Struct field layout
 
 A user struct's C definition lists its fields sorted by alignment, widest

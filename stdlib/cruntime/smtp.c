@@ -553,26 +553,58 @@ static char* dex_smtp_append_body(char* p, const char* body) {
     return p;
 }
 
-// The html part, base64'd in 76-character lines. Encoded rather than sent as
+// The html part, quoted-printable (RFC 2045 6.7). Encoded rather than sent as
 // it is because a template is written with long lines and RFC 5321 caps a line
 // at 998 octets: a server is entitled to reject or fold anything longer, and a
-// folded tag is a broken email. base64 also puts the part out of reach of the
-// dot-stuffing rule, its alphabet having no ".".
-static char* dex_smtp_append_base64(char* p, const char* text) {
+// folded tag is a broken email. Not base64: spam filters score a base64 text
+// part that turns out to be plain ASCII (rspamd's MIME_BASE64_TEXT_BOGUS),
+// which an html template nearly always is. A "." starting a line is written
+// =2E, so the dot-stuffing rule never applies.
+static char* dex_smtp_append_qp(char* p, const char* text) {
+    static const char hex[] = "0123456789ABCDEF";
     size_t len = strlen(text);
-    if (len == 0) return p;
-    size_t encoded_len = ((len + 2) / 3) * 4;
-    char* encoded = (char*)dex_xmalloc(encoded_len + 1);
-    if (!encoded) return p;
-    dex_base64_encode((const unsigned char*)text, len, encoded);
-    for (size_t i = 0; i < encoded_len; i += 76) {
-        size_t take = encoded_len - i < 76 ? encoded_len - i : 76;
-        memcpy(p, encoded + i, take);
-        p += take;
-        *p++ = '\r'; *p++ = '\n';
+    size_t col = 0;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (c == '\r' || c == '\n') {
+            if (c == '\r' && i + 1 < len && text[i + 1] == '\n') i++;
+            *p++ = '\r'; *p++ = '\n';
+            col = 0;
+            continue;
+        }
+
+        // Whitespace at the end of a line may be stripped in transit, so it is
+        // encoded there and only there.
+        int ends_line = i + 1 == len || text[i + 1] == '\r' || text[i + 1] == '\n';
+        int literal = (c >= 33 && c <= 126 && c != '=') ||
+                      ((c == ' ' || c == '\t') && !ends_line);
+        if (col + (literal ? 1 : 3) > 75) {
+            *p++ = '='; *p++ = '\r'; *p++ = '\n';
+            col = 0;
+        }
+
+        if (c == '.' && col == 0) literal = 0;
+        if (literal) {
+            *p++ = (char)c;
+            col++;
+        } else {
+            *p++ = '='; *p++ = hex[c >> 4]; *p++ = hex[c & 15];
+            col += 3;
+        }
     }
-    free(encoded);
+    if (col > 0) { *p++ = '\r'; *p++ = '\n'; }
     return p;
+}
+
+static int dex_smtp_needs_qp(const char* text) {
+    size_t line = 0;
+    for (size_t i = 0; text[i]; i++) {
+        unsigned char c = (unsigned char)text[i];
+        if (c >= 0x80) return 1;
+        if (c == '\r' || c == '\n') { line = 0; continue; }
+        if (++line > 998) return 1;
+    }
+    return 0;
 }
 
 // Headers, a blank line, the dot-stuffed body and the terminating ".".
@@ -605,12 +637,17 @@ static char* dex_smtp_build_message(const char* from, const char* to, const char
 
     size_t body_len = strlen(body);
     size_t html_len = html ? strlen(html) : 0;
+    // Text that is ASCII in short lines goes as it is. Anything else is
+    // quoted-printable: without a declared encoding a part is 7bit, so raw
+    // UTF-8 there is mislabelled (rspamd's R_BAD_CTE_7BIT) and a long line
+    // may be folded in transit.
+    int body_qp = dex_smtp_needs_qp(body);
+    const char* body_cte = body_qp ? "Content-Transfer-Encoding: quoted-printable\r\n" : "";
     // Worst case each body byte becomes two: a leading '.' is doubled, an LF
-    // becomes CRLF. The html part grows by a third through base64, plus two
-    // bytes per 76-character line. Plus the headers, the boundaries and the
-    // terminator.
-    size_t b64_len = ((html_len + 2) / 3) * 4;
-    size_t cap = body_len * 2 + b64_len + (b64_len / 76 + 1) * 2 +
+    // becomes CRLF. A quoted-printable byte becomes at most three, plus a
+    // three-byte soft break per 75 written, so four each is ample. Plus the
+    // headers, the boundaries and the terminator.
+    size_t cap = body_len * 4 + html_len * 4 + 8 +
                  strlen(from) + strlen(to) + strlen(subject_header) + 1024;
     char* out = (char*)dex_xmalloc(cap);
     if (!out) { free(subject_header); return NULL; }
@@ -632,8 +669,9 @@ static char* dex_smtp_build_message(const char* from, const char* to, const char
             "Message-ID: <%s>\r\n"
             "MIME-Version: 1.0\r\n"
             "Content-Type: text/plain; charset=UTF-8\r\n"
+            "%s"
             "\r\n",
-            from, to, subject_header, date, message_id);
+            from, to, subject_header, date, message_id, body_cte);
     } else {
         header_len = snprintf(out, cap,
             "From: %s\r\n"
@@ -646,19 +684,21 @@ static char* dex_smtp_build_message(const char* from, const char* to, const char
             "\r\n"
             "--%s\r\n"
             "Content-Type: text/plain; charset=UTF-8\r\n"
+            "%s"
             "\r\n",
-            from, to, subject_header, date, message_id, boundary, boundary);
+            from, to, subject_header, date, message_id, boundary, boundary, body_cte);
     }
     free(subject_header);
     if (header_len < 0 || (size_t)header_len >= cap) { free(out); return NULL; }
 
-    char* p = dex_smtp_append_body(out + header_len, body);
+    char* p = body_qp ? dex_smtp_append_qp(out + header_len, body)
+                      : dex_smtp_append_body(out + header_len, body);
     if (html_len > 0) {
         p += sprintf(p, "--%s\r\n"
                         "Content-Type: text/html; charset=UTF-8\r\n"
-                        "Content-Transfer-Encoding: base64\r\n"
+                        "Content-Transfer-Encoding: quoted-printable\r\n"
                         "\r\n", boundary);
-        p = dex_smtp_append_base64(p, html);
+        p = dex_smtp_append_qp(p, html);
         p += sprintf(p, "--%s--\r\n", boundary);
     }
     *p++ = '.'; *p++ = '\r'; *p++ = '\n';

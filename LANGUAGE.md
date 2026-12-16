@@ -4652,6 +4652,7 @@ let sent: bool = smtp.send(
 | Function | Signature | Description |
 |---|---|---|
 | `send` | `send(host: string, port: int, username: string, password: string, from: string, to: string, subject: string, body: string): bool` | Send one plain-text message and wait to be told it was accepted |
+| `sendHtml` | `sendHtml(host: string, port: int, username: string, password: string, from: string, to: string, subject: string, body: string, html: string): bool` | The same, as multipart/alternative: `body` for clients that show text, `html` for those that render it |
 
 The port picks the encryption: **465** is TLS from the first byte, anything else
 opens in the clear and upgrades with `STARTTLS` before authenticating. With a
@@ -4664,7 +4665,9 @@ and the bare address inside the angle brackets is what the envelope gets. The
 headers written for you are `From`, `To`, `Subject`, `Date`, `Message-ID`,
 `MIME-Version` and `Content-Type: text/plain; charset=UTF-8`; a subject that is
 not ASCII is encoded per RFC 2047, and a body line beginning with `.` is stuffed
-so it arrives whole.
+so it arrives whole. A body that is not ASCII, or has a line over 998 bytes, is
+sent quoted-printable (with `Content-Transfer-Encoding` saying so); one that is
+goes as written. `sendHtml`'s html part is always quoted-printable.
 
 **True means a mail server took responsibility for the message**, not that a
 socket opened: it returns only once the server has answered the terminating dot.

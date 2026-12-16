@@ -38,7 +38,7 @@ func init() {
 				ParamNames: []string{"host", "port", "username", "password", "from", "to", "subject", "body", "html"},
 				ReturnType: ast.TypeBool,
 				CName:      "dex_smtp_send_html",
-				Doc:        "Send one message in both plain text and HTML, as multipart/alternative, and wait to be told it was accepted. `body` is the text a client that will not render HTML shows; `html` is what one that will shows instead, base64'd so a long line cannot breach the 998-octet limit. An empty `html` sends exactly what send() does. Same TLS and authentication rules as send().",
+				Doc:        "Send one message in both plain text and HTML, as multipart/alternative, and wait to be told it was accepted. `body` is the text a client that will not render HTML shows; `html` is what one that will shows instead, quoted-printable so a long line cannot breach the 998-octet limit (not base64, which spam filters score on an ASCII part). An empty `html` sends exactly what send() does. Same TLS and authentication rules as send().",
 			},
 		},
 		// TLS comes from OpenSSL, found the way the ws module finds it: without

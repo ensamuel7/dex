@@ -46,7 +46,13 @@ static DexArrayString* dex_os_args(void) {
 /* Numbered on first use rather than read from pthread_self, which is an
  * opaque handle that may be reused once a thread exits. */
 static int dex_os_thread_counter = 0;
+#ifdef DEX_GREEN
+static __thread int dex_os_thread_number__g = 0;
+__attribute__((noinline)) static __typeof__(dex_os_thread_number__g)* dex_os_thread_number__at(void) { __typeof__(dex_os_thread_number__g)* p = &dex_os_thread_number__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_os_thread_number (*dex_os_thread_number__at())
+#else
 static __thread int dex_os_thread_number = 0;
+#endif
 
 static int dex_os_thread_id(void) {
     if (dex_os_thread_number == 0) {

@@ -63,7 +63,13 @@ static pthread_mutex_t dex_pf_mu = PTHREAD_MUTEX_INITIALIZER;
 #endif
 
 // The .dx statement currently executing, set by DEX_AT.
+#ifdef DEX_GREEN
+static DEX_PF_TLS const char* dex_pf_site__g = "<program start>";
+__attribute__((noinline)) static __typeof__(dex_pf_site__g)* dex_pf_site__at(void) { __typeof__(dex_pf_site__g)* p = &dex_pf_site__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_pf_site (*dex_pf_site__at())
+#else
 static DEX_PF_TLS const char* dex_pf_site = "<program start>";
+#endif
 
 typedef struct {
     const char* key;        // the DEX_AT literal; NULL for an empty slot

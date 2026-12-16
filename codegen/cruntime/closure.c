@@ -45,8 +45,20 @@ static void* dex_closure_env_alloc(size_t size, void (*destroy)(void*)) {
 // Entries are closures, so whatever the deferred call needs is captured and
 // owned by the closure rather than read out of a frame that may be gone.
 #define DEX_DEFER_MAX 1024
+#ifdef DEX_GREEN
+static __thread DexClosure* _dex_defer_stack__g[DEX_DEFER_MAX];
+__attribute__((noinline)) static __typeof__(_dex_defer_stack__g)* _dex_defer_stack__at(void) { __typeof__(_dex_defer_stack__g)* p = &_dex_defer_stack__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_defer_stack (*_dex_defer_stack__at())
+#else
 static __thread DexClosure* _dex_defer_stack[DEX_DEFER_MAX];
+#endif
+#ifdef DEX_GREEN
+static __thread size_t _dex_defer_top__g = 0;
+__attribute__((noinline)) static __typeof__(_dex_defer_top__g)* _dex_defer_top__at(void) { __typeof__(_dex_defer_top__g)* p = &_dex_defer_top__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_defer_top (*_dex_defer_top__at())
+#else
 static __thread size_t _dex_defer_top = 0;
+#endif
 
 static void _dex_defer_push(DexClosure* c) {
     if (!c) {

@@ -127,7 +127,13 @@ static int dex_http_shed_point(int cap) {
     if (room > 4096) room = 4096;
     return cap - room;
 }
+#ifdef DEX_GREEN
+static __thread int dex_http_accepting__g = 1;
+__attribute__((noinline)) static __typeof__(dex_http_accepting__g)* dex_http_accepting__at(void) { __typeof__(dex_http_accepting__g)* p = &dex_http_accepting__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_accepting (*dex_http_accepting__at())
+#else
 static __thread int dex_http_accepting = 1;
+#endif
 
 #define DEX_HTTP_MAX_LISTENERS 4
 static int dex_http_extra_ports[DEX_HTTP_MAX_LISTENERS - 1];
@@ -369,7 +375,13 @@ typedef struct DexHttpConn {
  * this is per thread; a connection is read, parsed and written only by its
  * loop, and only its handler runs elsewhere. inline and uring keep one loop:
  * they promise handlers run one at a time. */
+#ifdef DEX_GREEN
+static __thread DexEventLoop* dex_http_loop__g = NULL;
+__attribute__((noinline)) static __typeof__(dex_http_loop__g)* dex_http_loop__at(void) { __typeof__(dex_http_loop__g)* p = &dex_http_loop__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_loop (*dex_http_loop__at())
+#else
 static __thread DexEventLoop* dex_http_loop = NULL;
+#endif
 static DexThreadPool* dex_http_pool  = NULL;
 static int dex_http_loop_count = 1;
 
@@ -379,12 +391,24 @@ typedef struct DexHttpHome {
     DexHttpConn*    completed_head;
     pthread_mutex_t completed_mutex;
 } DexHttpHome;
+#ifdef DEX_GREEN
+static __thread DexHttpHome* dex_http_home__g = NULL;
+__attribute__((noinline)) static __typeof__(dex_http_home__g)* dex_http_home__at(void) { __typeof__(dex_http_home__g)* p = &dex_http_home__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_home (*dex_http_home__at())
+#else
 static __thread DexHttpHome* dex_http_home = NULL;
+#endif
 
 /* This loop's connections indexed by fd, for the idle sweep. Allocated by each
  * loop: a static array would be reserved again for every thread. */
 #define DEX_HTTP_MAX_FD 65536
+#ifdef DEX_GREEN
+static __thread DexHttpConn** dex_http_conn_table__g = NULL;
+__attribute__((noinline)) static __typeof__(dex_http_conn_table__g)* dex_http_conn_table__at(void) { __typeof__(dex_http_conn_table__g)* p = &dex_http_conn_table__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_conn_table (*dex_http_conn_table__at())
+#else
 static __thread DexHttpConn** dex_http_conn_table = NULL;
+#endif
 
 static DexHttpConn* dex_http_conn_new(int fd) {
     DexHttpConn* conn = (DexHttpConn*)dex_xcalloc(1, sizeof(DexHttpConn));
@@ -447,8 +471,20 @@ static int dex_http_body_limit_for(const DexHttpConn* conn) {
 
 #define DEX_HTTP_POOL_BUF_BYTES 16384
 #define DEX_HTTP_POOL_MAX 256
+#ifdef DEX_GREEN
+static __thread char* dex_http_buf_pool__g[DEX_HTTP_POOL_MAX];
+__attribute__((noinline)) static __typeof__(dex_http_buf_pool__g)* dex_http_buf_pool__at(void) { __typeof__(dex_http_buf_pool__g)* p = &dex_http_buf_pool__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_buf_pool (*dex_http_buf_pool__at())
+#else
 static __thread char* dex_http_buf_pool[DEX_HTTP_POOL_MAX];
+#endif
+#ifdef DEX_GREEN
+static __thread int dex_http_buf_pool_len__g = 0;
+__attribute__((noinline)) static __typeof__(dex_http_buf_pool_len__g)* dex_http_buf_pool_len__at(void) { __typeof__(dex_http_buf_pool_len__g)* p = &dex_http_buf_pool_len__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_buf_pool_len (*dex_http_buf_pool_len__at())
+#else
 static __thread int dex_http_buf_pool_len = 0;
+#endif
 
 static char* dex_http_buf_take(size_t needed, size_t* cap) {
     if (dex_http_inline && needed <= DEX_HTTP_POOL_BUF_BYTES) {
@@ -570,9 +606,27 @@ static int dex_http_coding_accepted(const char* v, int vlen, const char* coding)
 /* One compressor and output buffer per thread: compressing never allocates
  * once the buffer has grown to the largest body seen. Level 1 is the fastest
  * and, on JSON, within a few percent of the default level's size. */
+#ifdef DEX_GREEN
+static __thread struct libdeflate_compressor* dex_http_gz__g = NULL;
+__attribute__((noinline)) static __typeof__(dex_http_gz__g)* dex_http_gz__at(void) { __typeof__(dex_http_gz__g)* p = &dex_http_gz__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_gz (*dex_http_gz__at())
+#else
 static __thread struct libdeflate_compressor* dex_http_gz = NULL;
+#endif
+#ifdef DEX_GREEN
+static __thread char* dex_http_gz_buf__g = NULL;
+__attribute__((noinline)) static __typeof__(dex_http_gz_buf__g)* dex_http_gz_buf__at(void) { __typeof__(dex_http_gz_buf__g)* p = &dex_http_gz_buf__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_gz_buf (*dex_http_gz_buf__at())
+#else
 static __thread char* dex_http_gz_buf = NULL;
+#endif
+#ifdef DEX_GREEN
+static __thread size_t dex_http_gz_cap__g = 0;
+__attribute__((noinline)) static __typeof__(dex_http_gz_cap__g)* dex_http_gz_cap__at(void) { __typeof__(dex_http_gz_cap__g)* p = &dex_http_gz_cap__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_gz_cap (*dex_http_gz_cap__at())
+#else
 static __thread size_t dex_http_gz_cap = 0;
+#endif
 
 /* Compress body into the thread's buffer. Returns the compressed length, or
  * 0 when compressing failed or would not make it smaller. */
@@ -961,7 +1015,13 @@ void dex_route_not_found(DexClosure* handler) {
 }
 
 /* Worker function: run handler, build response, enqueue for event loop */
+#ifdef DEX_GREEN
+static __thread DexHttpConn* dex_http_running__g = NULL;
+__attribute__((noinline)) static __typeof__(dex_http_running__g)* dex_http_running__at(void) { __typeof__(dex_http_running__g)* p = &dex_http_running__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_running (*dex_http_running__at())
+#else
 static __thread DexHttpConn* dex_http_running = NULL;
+#endif
 
 /* http.afterResponse: work a handler leaves for once its response has gone
  * out. It runs on the thread that ran the handler, so it is kept per thread:
@@ -969,10 +1029,34 @@ static __thread DexHttpConn* dex_http_running = NULL;
  * inline the loop thread runs it after the write, and under uring after the
  * pass's sends are submitted. */
 typedef void (*dex_http_after_fn)(void* env);
+#ifdef DEX_GREEN
+static __thread DexClosure** dex_http_after__g = NULL;
+__attribute__((noinline)) static __typeof__(dex_http_after__g)* dex_http_after__at(void) { __typeof__(dex_http_after__g)* p = &dex_http_after__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_after (*dex_http_after__at())
+#else
 static __thread DexClosure** dex_http_after = NULL;
+#endif
+#ifdef DEX_GREEN
+static __thread int dex_http_after_len__g = 0;
+__attribute__((noinline)) static __typeof__(dex_http_after_len__g)* dex_http_after_len__at(void) { __typeof__(dex_http_after_len__g)* p = &dex_http_after_len__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_after_len (*dex_http_after_len__at())
+#else
 static __thread int dex_http_after_len = 0;
+#endif
+#ifdef DEX_GREEN
+static __thread int dex_http_after_cap__g = 0;
+__attribute__((noinline)) static __typeof__(dex_http_after_cap__g)* dex_http_after_cap__at(void) { __typeof__(dex_http_after_cap__g)* p = &dex_http_after_cap__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_after_cap (*dex_http_after_cap__at())
+#else
 static __thread int dex_http_after_cap = 0;
+#endif
+#ifdef DEX_GREEN
+static __thread int dex_http_in_handler__g = 0;
+__attribute__((noinline)) static __typeof__(dex_http_in_handler__g)* dex_http_in_handler__at(void) { __typeof__(dex_http_in_handler__g)* p = &dex_http_in_handler__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_in_handler (*dex_http_in_handler__at())
+#else
 static __thread int dex_http_in_handler = 0;
+#endif
 
 /* The work arrives owned. Outside a handler there is no response to wait
  * for, so it is refused and the caller runs it now. */
@@ -1235,12 +1319,42 @@ void dex_http_set_batch_window(int ms) {
     if (ms > 1000) ms = 1000;
     dex_http_batch_window_ms = ms;
 }
+#ifdef DEX_GREEN
+static __thread DexHttpConn** dex_http_held__g = NULL;
+__attribute__((noinline)) static __typeof__(dex_http_held__g)* dex_http_held__at(void) { __typeof__(dex_http_held__g)* p = &dex_http_held__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_held (*dex_http_held__at())
+#else
 static __thread DexHttpConn** dex_http_held = NULL;
+#endif
+#ifdef DEX_GREEN
+static __thread int dex_http_held_len__g = 0;
+__attribute__((noinline)) static __typeof__(dex_http_held_len__g)* dex_http_held_len__at(void) { __typeof__(dex_http_held_len__g)* p = &dex_http_held_len__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_held_len (*dex_http_held_len__at())
+#else
 static __thread int dex_http_held_len = 0;
+#endif
+#ifdef DEX_GREEN
+static __thread int dex_http_held_cap__g = 0;
+__attribute__((noinline)) static __typeof__(dex_http_held_cap__g)* dex_http_held_cap__at(void) { __typeof__(dex_http_held_cap__g)* p = &dex_http_held_cap__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_held_cap (*dex_http_held_cap__at())
+#else
 static __thread int dex_http_held_cap = 0;
+#endif
 static unsigned dex_http_hold_batches = 0;
+#ifdef DEX_GREEN
+static __thread unsigned dex_http_hold_batch__g = 0;
+__attribute__((noinline)) static __typeof__(dex_http_hold_batch__g)* dex_http_hold_batch__at(void) { __typeof__(dex_http_hold_batch__g)* p = &dex_http_hold_batch__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_hold_batch (*dex_http_hold_batch__at())
+#else
 static __thread unsigned dex_http_hold_batch = 0;
+#endif
+#ifdef DEX_GREEN
+static __thread _Bool dex_http_in_hook__g = 0;
+__attribute__((noinline)) static __typeof__(dex_http_in_hook__g)* dex_http_in_hook__at(void) { __typeof__(dex_http_in_hook__g)* p = &dex_http_in_hook__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_http_in_hook (*dex_http_in_hook__at())
+#else
 static __thread _Bool dex_http_in_hook = 0;
+#endif
 
 #ifdef DEX_GREEN
 /* A handler runs as a green task and may park part-way (a sleep, a channel, a

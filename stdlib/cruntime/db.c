@@ -437,8 +437,20 @@ static int dex_db_pg_broken(PGconn* pg) {
 }
 #endif
 
+#ifdef DEX_GREEN
+static __thread char dex_db_sqlstate__g[6];
+__attribute__((noinline)) static __typeof__(dex_db_sqlstate__g)* dex_db_sqlstate__at(void) { __typeof__(dex_db_sqlstate__g)* p = &dex_db_sqlstate__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_db_sqlstate (*dex_db_sqlstate__at())
+#else
 static __thread char dex_db_sqlstate[6];
+#endif
+#ifdef DEX_GREEN
+static __thread char dex_db_errmsg__g[512];
+__attribute__((noinline)) static __typeof__(dex_db_errmsg__g)* dex_db_errmsg__at(void) { __typeof__(dex_db_errmsg__g)* p = &dex_db_errmsg__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_db_errmsg (*dex_db_errmsg__at())
+#else
 static __thread char dex_db_errmsg[512];
+#endif
 
 static void dex_db_note(const char* state, const char* message, const char* detail) {
     if (!state) { dex_db_sqlstate[0] = '\0'; dex_db_errmsg[0] = '\0'; return; }

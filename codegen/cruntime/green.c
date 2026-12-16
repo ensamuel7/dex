@@ -62,6 +62,10 @@ typedef struct DexGTask {
     struct DexGTask* pend_next;   /* woken for a mutex, not yet retried */
     int    woken;
     void*  carry[4];              /* what each carrier saved when it parked */
+    int    guarded;               /* its stack has a guard page under it */
+    int    leaving;               /* parked but not yet off its stack: not to be resumed */
+    void*  asan_fake;             /* ASan's record of it while switched out */
+    void*  tsan_fiber;
     /* Per-thread runtime stacks this task held when it parked. */
 #ifdef DEX_DEFER_MAX
     size_t defer_n;
@@ -75,7 +79,7 @@ typedef struct DexGTask {
 #endif
 } DexGTask;
 
-enum { DEX_G_AFTER_NONE, DEX_G_AFTER_UNLOCK, DEX_G_AFTER_DONE };
+enum { DEX_G_AFTER_NONE, DEX_G_AFTER_PARK, DEX_G_AFTER_DONE };
 
 /* A P's state word: a generation, bumped each time the monitor hands it to
  * another M, above two bits that say whether its M is running a task or in a
@@ -110,12 +114,18 @@ typedef struct __attribute__((aligned(DEX_G_LINE))) DexGM {            /* an OS 
     DexGWorker*     p;            /* NULL while spare */
     DexGTask*       current;
     int             after;        /* what the scheduler does once a task has left */
-    pthread_mutex_t* after_mutex;
+
     uint64_t        sys_state;    /* the P's word its blocking call set */
     int             locked;       /* its task runs an event loop: no P, waits as a thread does */
     pthread_cond_t  cond;         /* a spare waits here for a P */
     DexGWorker*     handed;
     struct DexGM*   next_spare;
+    char*           stack_hi;     /* its own stack, for the fault handler between tasks */
+    size_t          stack_size;
+    void*           asan_fake;
+    const void*     sched_bottom; /* its own stack, as ASan reports it */
+    size_t          sched_size;
+    void*           tsan_sched;
 } DexGM;
 
 static DexGWorker*     dex_g_workers;
@@ -211,11 +221,52 @@ static void* dex_g_initial_sp(char* stack, size_t size) {
 #error "DEX_GREEN needs x86-64 or arm64"
 #endif
 
+/* ── Telling the sanitizers ─────────────────────────────────────── */
+
+/* ASan and TSan follow a thread's stack; a switch to another task's stack
+ * looks to them like memory corruption unless they are told. */
+#if defined(__SANITIZE_ADDRESS__)
+#define DEX_G_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define DEX_G_ASAN 1
+#endif
+#endif
+#if defined(__SANITIZE_THREAD__)
+#define DEX_G_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define DEX_G_TSAN 1
+#endif
+#endif
+#ifdef DEX_G_ASAN
+void __sanitizer_start_switch_fiber(void** fake_stack_save, const void* bottom, size_t size);
+void __sanitizer_finish_switch_fiber(void* fake_stack_save, const void** bottom_old, size_t* size_old);
+/* LeakSanitizer scans threads' stacks but not ours: what only a live task's
+ * stack pointed to when the program exited (a spawn's handle, say, from a
+ * task that called os.exit) was reported as leaked. Each task's stack is a
+ * root from its spawn to its end. */
+void __lsan_register_root_region(const void* p, size_t size);
+void __lsan_unregister_root_region(const void* p, size_t size);
+#endif
+#ifdef DEX_G_TSAN
+void* __tsan_get_current_fiber(void);
+void* __tsan_create_fiber(unsigned flags);
+void  __tsan_destroy_fiber(void* fiber);
+void  __tsan_switch_to_fiber(void* fiber, unsigned flags);
+#endif
+
 /* The worker running this code, read fresh each time: a task that parked may
  * resume on another worker, and a TLS address cached across the park would
- * still name the old one. */
+ * still name the old one. noinline alone is not enough: GCC found the
+ * runtime's accessors (`return &x;`) read no memory, called them const, and
+ * reused one address across a park, so a task pushed its defers onto another
+ * thread's stack and a `defer mu.unlock()` never ran (spawnBlocked hung). The
+ * empty volatile asm gives each a side effect, so every call is made. */
 __attribute__((noinline)) static DexGM* dex_g_m(void) {
-    return dex_g_m_tls;
+    DexGM** p = &dex_g_m_tls;
+    __asm__ volatile("" : "+r"(p));
+    return *p;
 }
 
 /* The P this thread runs, NULL on a spare or any thread not ours. */
@@ -245,7 +296,9 @@ static long   dex_g_guarded;
  * at the bottom made every task's stack two resident pages instead of one
  * (100,000 waiting tasks held 830 MB). */
 static size_t dex_g_page;   /* 4 KB on x86-64, 16 KB on Apple's arm64 */
+#define DEX_G_META 64                       /* the stack's top bytes, never the task's */
 #define DEX_G_LINK(s) (*(char**)((s) + DEX_GREEN_STACK - sizeof(char*)))
+#define DEX_G_GUARD_MARK(s) (*(unsigned char*)((s) + DEX_GREEN_STACK - 16))
 
 static char* dex_g_stack_take(void) {
     DexGWorker* w = dex_g_self();
@@ -257,6 +310,7 @@ static char* dex_g_stack_take(void) {
     }
     pthread_mutex_lock(&dex_g_stack_mu);
     char* s = dex_g_stack_free;
+    int fresh = -1;
     if (s) {
         dex_g_stack_free = DEX_G_LINK(s);
     } else {
@@ -276,9 +330,13 @@ static char* dex_g_stack_take(void) {
         /* A guard page is never resident, and nothing writes a fresh stack's
          * low end, so a parked task costs only the pages it touched at the
          * top. */
-        if (dex_g_guarded < DEX_G_GUARDED && mprotect(s, dex_g_page, PROT_NONE) == 0) dex_g_guarded++;
+        fresh = dex_g_guarded < DEX_G_GUARDED && mprotect(s, dex_g_page, PROT_NONE) == 0;
+        if (fresh) dex_g_guarded++;
     }
     pthread_mutex_unlock(&dex_g_stack_mu);
+    /* Outside the lock: the first write to a fresh stack faults its top page
+     * in, and every spawn queued behind that fault (skynet 0.56 s to 0.95). */
+    if (fresh >= 0) DEX_G_GUARD_MARK(s) = (unsigned char)fresh;
     return s;
 }
 
@@ -320,7 +378,8 @@ static DexGTask* dex_g_dequeue(DexGTask** head, DexGTask** tail) {
 static void dex_g_global_push_list(DexGTask* first, DexGTask* last) {
     last->next = NULL;
     pthread_mutex_lock(&dex_g_global_mu);
-    if (dex_g_global_tail) dex_g_global_tail->next = first; else dex_g_global_head = first;
+    /* Atomic: idle workers look at head without the lock. */
+    if (dex_g_global_tail) dex_g_global_tail->next = first; else __atomic_store_n(&dex_g_global_head, first, __ATOMIC_RELEASE);
     dex_g_global_tail = last;
     pthread_mutex_unlock(&dex_g_global_mu);
 }
@@ -346,8 +405,8 @@ static DexGTask* dex_g_global_pop(DexGWorker* w) {
             while (n < share && last->next) { last = last->next; n++; }
         }
         more = t->next;
-        dex_g_global_head = last->next;
-        if (!dex_g_global_head) dex_g_global_tail = NULL;
+        __atomic_store_n(&dex_g_global_head, last->next, __ATOMIC_RELEASE);
+        if (!last->next) dex_g_global_tail = NULL;
         last->next = NULL;
         if (n == 0) more = NULL;
         t->next = NULL;
@@ -602,6 +661,61 @@ static void dex_g_get_p(DexGM* m) {
     pthread_mutex_unlock(&dex_g_spare_mu);
 }
 
+/* Scheduler to task, on the M's own stack. The fault handler is pointed at the
+ * task's stack meanwhile, so running into its guard page reads as a stack
+ * overflow. */
+static void dex_g_run(DexGM* m, DexGTask* t) {
+#ifndef DEX_NO_STACK_GUARD
+    _dex_stack_hi = t->stack + DEX_GREEN_STACK;
+    _dex_stack_size = DEX_GREEN_STACK;
+#endif
+#ifdef DEX_G_ASAN
+    __sanitizer_start_switch_fiber(&m->asan_fake, t->stack, DEX_GREEN_STACK);
+#endif
+#ifdef DEX_G_TSAN
+    __tsan_switch_to_fiber(t->tsan_fiber, 0);
+#endif
+    dex_g_switch(&m->sched_sp, t->sp);
+#ifdef DEX_G_ASAN
+    __sanitizer_finish_switch_fiber(m->asan_fake, NULL, NULL);
+#endif
+#ifndef DEX_NO_STACK_GUARD
+    _dex_stack_hi = m->stack_hi;
+    _dex_stack_size = m->stack_size;
+#endif
+}
+
+/* On the task's stack, each time it starts or resumes. */
+static void dex_g_arrived(DexGM* m, DexGTask* t) {
+#ifdef DEX_G_ASAN
+    __sanitizer_finish_switch_fiber(t->asan_fake, &m->sched_bottom, &m->sched_size);
+#endif
+    (void)m;
+    (void)t;
+}
+
+/* Task to scheduler; done when the task will never run again. */
+static void dex_g_leave(DexGM* m, DexGTask* t, int done) {
+#ifdef DEX_G_ASAN
+    __sanitizer_start_switch_fiber(done ? NULL : &t->asan_fake, m->sched_bottom, m->sched_size);
+#endif
+#ifdef DEX_G_TSAN
+    __tsan_switch_to_fiber(m->tsan_sched, 0);
+#endif
+    (void)done;
+    dex_g_switch(&t->sp, m->sched_sp);
+}
+
+/* A stack with no guard page under it (past the first DEX_G_GUARDED) is
+ * checked each time its task leaves: its lowest word is written only by a
+ * task that ran out of room. Reading a page nothing wrote costs no memory. */
+static void dex_g_check_stack(DexGTask* t) {
+    if (!t->guarded && *(volatile uint64_t*)t->stack != 0) {
+        fprintf(stderr, "dex: a green task overflowed its %d KB stack\n", DEX_GREEN_STACK / 1024);
+        abort();
+    }
+}
+
 static void* dex_g_m_main(void* arg) {
     DexGM* m = (DexGM*)arg;
     char alt[DEX_ALTSTACK_SIZE];
@@ -611,25 +725,41 @@ static void* dex_g_m_main(void* arg) {
     pthread_attr_getstacksize(&attr, &stack);
     pthread_attr_destroy(&attr);
     dex_guard_thread((char*)&stack, stack, alt);
+    m->stack_hi = (char*)&stack;
+    m->stack_size = stack;
+#ifdef DEX_G_TSAN
+    m->tsan_sched = __tsan_get_current_fiber();
+#endif
     dex_g_m_tls = m;
     for (;;) {
         if (!m->p) dex_g_get_p(m);
         DexGTask* t = dex_g_find(m->p);
         m->current = t;
         m->after = DEX_G_AFTER_NONE;
+        /* Readied by a wake that came in while it was still switching out:
+         * wait for its M to finish saving it, then restore. (ThreadSanitizer
+         * found the restore had come first.) */
+        while (__atomic_load_n(&t->leaving, __ATOMIC_ACQUIRE)) dex_cpu_relax();
         dex_g_restore(t);
-        dex_g_switch(&m->sched_sp, t->sp);
-        /* The task has parked, finished, or lost its P in a blocking call. */
+        dex_g_run(m, t);
+        /* The task has parked or finished. */
         m->current = NULL;
         m->locked = 0;
+        dex_g_check_stack(t);
         if (m->after == DEX_G_AFTER_DONE) {
+#ifdef DEX_G_TSAN
+            __tsan_destroy_fiber(t->tsan_fiber);
+#endif
+#ifdef DEX_G_ASAN
+            __lsan_unregister_root_region(t->stack, DEX_GREEN_STACK);
+#endif
             dex_g_stack_give(t->stack);
             __atomic_sub_fetch(&dex_g_live, 1, __ATOMIC_SEQ_CST);
             continue;
         }
         dex_g_save(t);
         /* Only now may anyone resume it: its stack is no longer in use here. */
-        if (m->after == DEX_G_AFTER_UNLOCK) pthread_mutex_unlock(m->after_mutex);
+        __atomic_store_n(&t->leaving, 0, __ATOMIC_RELEASE);
     }
     return NULL;
 }
@@ -795,8 +925,13 @@ static void dex_g_start(void) {
 
 static pthread_once_t dex_g_once = PTHREAD_ONCE_INIT;
 
-/* Park the running task until something readies it, unlocking m once it has
- * left its stack (whoever readies it takes m first). */
+/* Park the running task until something readies it, unlocking mu (which guards
+ * the list it waits on, so whoever readies it holds mu first). It unlocks mu
+ * itself, before leaving its stack, and is marked leaving until the scheduler
+ * has saved it, so a wake that comes in between only waits for that. The
+ * scheduler used to unlock mu after the switch, which was the same thread but
+ * not the same stack: ThreadSanitizer saw every park as an unlock by another
+ * thread. */
 static void dex_g_park_unlock(pthread_mutex_t* mu) {
     DexGM* m = dex_g_m();
     DexGTask* t = m->current;
@@ -804,18 +939,21 @@ static void dex_g_park_unlock(pthread_mutex_t* mu) {
         fprintf(stderr, "dex: a green task parked inside a blocking call\n");
         abort();
     }
-    m->after = DEX_G_AFTER_UNLOCK;
-    m->after_mutex = mu;
-    dex_g_switch(&t->sp, m->sched_sp);
+    m->after = DEX_G_AFTER_PARK;
+    __atomic_store_n(&t->leaving, 1, __ATOMIC_RELAXED);
+    pthread_mutex_unlock(mu);
+    dex_g_leave(m, t, 0);
+    dex_g_arrived(dex_g_m(), t);
 }
 
 void dex_g_task_main(void) {
     DexGM* m = dex_g_m();
     DexGTask* t = m->current;
+    dex_g_arrived(m, t);
     t->fn(t->arg);
     m = dex_g_m();
     m->after = DEX_G_AFTER_DONE;
-    dex_g_switch(&t->sp, m->sched_sp);
+    dex_g_leave(m, t, 1);
     __builtin_unreachable();
 }
 
@@ -924,12 +1062,19 @@ static void dex_g_mutex_unlock(pthread_mutex_t* mx) {
 static void dex_g_spawn(void (*fn)(void*), void* arg) {
     pthread_once(&dex_g_once, dex_g_start);
     char* stack = dex_g_stack_take();
-    size_t room = (DEX_GREEN_STACK - sizeof(DexGTask)) & ~(size_t)63;
+    size_t room = (DEX_GREEN_STACK - DEX_G_META - sizeof(DexGTask)) & ~(size_t)63;
     DexGTask* t = (DexGTask*)(stack + room);
     memset(t, 0, sizeof(DexGTask));
     t->fn = fn;
     t->arg = arg;
     t->stack = stack;
+    t->guarded = DEX_G_GUARD_MARK(stack);
+#ifdef DEX_G_TSAN
+    t->tsan_fiber = __tsan_create_fiber(0);
+#endif
+#ifdef DEX_G_ASAN
+    __lsan_register_root_region(stack, DEX_GREEN_STACK);
+#endif
     t->sp = dex_g_initial_sp(stack, room);
 #ifdef DEX_MAX_EXCEPTION_DEPTH
     t->exc_top = -1;

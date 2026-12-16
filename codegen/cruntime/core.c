@@ -15,8 +15,20 @@
 #endif
 
 #ifndef DEX_NO_STACK_GUARD
+#ifdef DEX_GREEN
+static _Thread_local char* _dex_stack_hi__g;
+__attribute__((noinline)) static __typeof__(_dex_stack_hi__g)* _dex_stack_hi__at(void) { __typeof__(_dex_stack_hi__g)* p = &_dex_stack_hi__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_stack_hi (*_dex_stack_hi__at())
+#else
 static _Thread_local char* _dex_stack_hi;
+#endif
+#ifdef DEX_GREEN
+static _Thread_local size_t _dex_stack_size__g;
+__attribute__((noinline)) static __typeof__(_dex_stack_size__g)* _dex_stack_size__at(void) { __typeof__(_dex_stack_size__g)* p = &_dex_stack_size__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_stack_size (*_dex_stack_size__at())
+#else
 static _Thread_local size_t _dex_stack_size;
+#endif
 
 static void dex_fault_write(const char* s) {
     ssize_t r = write(2, s, strlen(s));

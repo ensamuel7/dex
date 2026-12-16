@@ -195,6 +195,11 @@ func (g *Generator) Generate(program *ast.Program) string {
 			out.WriteString(inc + "\n")
 		}
 	}
+	// Before every runtime piece: each reaches its thread-locals differently
+	// in a green build (see tlsaccess in cruntime).
+	if g.greenMain() {
+		out.WriteString("#define DEX_GREEN 1\n")
+	}
 	out.WriteString(CoreRuntime)
 
 	if g.usesOptional {
@@ -320,9 +325,6 @@ func (g *Generator) Generate(program *ast.Program) string {
 	}
 
 	// Emit concurrency runtime
-	if g.greenMain() {
-		out.WriteString("#define DEX_GREEN 1\n")
-	}
 	if g.usesConcurrency {
 		out.WriteString(ConcurrencyRuntime)
 	}

@@ -58,7 +58,13 @@ static pthread_mutex_t dex_mc_mu = PTHREAD_MUTEX_INITIALIZER;
 
 // The .dx statement currently executing. Set by DEX_AT, which codegen emits
 // ahead of every statement in a mem-check build.
+#ifdef DEX_GREEN
+static DEX_MC_TLS const char* dex_mc_site__g = "<program start>";
+__attribute__((noinline)) static __typeof__(dex_mc_site__g)* dex_mc_site__at(void) { __typeof__(dex_mc_site__g)* p = &dex_mc_site__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_mc_site (*dex_mc_site__at())
+#else
 static DEX_MC_TLS const char* dex_mc_site = "<program start>";
+#endif
 
 static DexObjHeader* dex_mc_live = NULL;
 static DexObjHeader* dex_mc_quarantine[DEX_MC_QUARANTINE];
@@ -72,7 +78,13 @@ static int dex_mc_fail_on = 0;
 static int dex_mc_fail_try_only = 0;
 static void (*dex_mc_inject_throw)(const char* msg) = NULL;
 static int (*dex_mc_inject_armed)(void) = NULL;
+#ifdef DEX_GREEN
+static DEX_MC_TLS char dex_mc_inject_msg__g[256];
+__attribute__((noinline)) static __typeof__(dex_mc_inject_msg__g)* dex_mc_inject_msg__at(void) { __typeof__(dex_mc_inject_msg__g)* p = &dex_mc_inject_msg__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define dex_mc_inject_msg (*dex_mc_inject_msg__at())
+#else
 static DEX_MC_TLS char dex_mc_inject_msg[256];
+#endif
 
 static void dex_mc_describe(const DexObjHeader* o) {
     if (!o) return;

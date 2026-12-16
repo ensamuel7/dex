@@ -150,8 +150,20 @@ static inline unsigned _dex_pool_class(size_t size) {
 // pooling rather than sharing a lane unsynchronised. _dex_lane returns NULL in
 // that case and both paths fall back to malloc.
 static _Atomic int _dex_lane_next;
+#ifdef DEX_GREEN
+static _Thread_local DexPoolLane* _dex_lane_self__g;
+__attribute__((noinline)) static __typeof__(_dex_lane_self__g)* _dex_lane_self__at(void) { __typeof__(_dex_lane_self__g)* p = &_dex_lane_self__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_lane_self (*_dex_lane_self__at())
+#else
 static _Thread_local DexPoolLane* _dex_lane_self;
+#endif
+#ifdef DEX_GREEN
+static _Thread_local int _dex_lane_tried__g;
+__attribute__((noinline)) static __typeof__(_dex_lane_tried__g)* _dex_lane_tried__at(void) { __typeof__(_dex_lane_tried__g)* p = &_dex_lane_tried__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_lane_tried (*_dex_lane_tried__at())
+#else
 static _Thread_local int _dex_lane_tried;
+#endif
 
 static DexPoolLane* _dex_lane_claim(void) {
     _dex_lane_tried = 1;
@@ -335,7 +347,13 @@ typedef struct {
 #ifdef DEX_SINGLE_THREADED
 static DexDisposeState _dex_dispose_state;
 #else
+#ifdef DEX_GREEN
+static _Thread_local DexDisposeState _dex_dispose_state__g;
+__attribute__((noinline)) static __typeof__(_dex_dispose_state__g)* _dex_dispose_state__at(void) { __typeof__(_dex_dispose_state__g)* p = &_dex_dispose_state__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_dispose_state (*_dex_dispose_state__at())
+#else
 static _Thread_local DexDisposeState _dex_dispose_state;
+#endif
 #endif
 
 static int _dex_dispose_park(DexDisposeState* st, DexObjHeader* obj) {

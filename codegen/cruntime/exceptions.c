@@ -38,8 +38,20 @@ typedef struct {
     size_t cleanup_mark;
 } DexExceptionFrame;
 
+#ifdef DEX_GREEN
+static __thread DexExceptionFrame _dex_exc_stack__g[DEX_MAX_EXCEPTION_DEPTH];
+__attribute__((noinline)) static __typeof__(_dex_exc_stack__g)* _dex_exc_stack__at(void) { __typeof__(_dex_exc_stack__g)* p = &_dex_exc_stack__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_exc_stack (*_dex_exc_stack__at())
+#else
 static __thread DexExceptionFrame _dex_exc_stack[DEX_MAX_EXCEPTION_DEPTH];
+#endif
+#ifdef DEX_GREEN
+static __thread int _dex_exc_top__g = -1;
+__attribute__((noinline)) static __typeof__(_dex_exc_top__g)* _dex_exc_top__at(void) { __typeof__(_dex_exc_top__g)* p = &_dex_exc_top__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_exc_top (*_dex_exc_top__at())
+#else
 static __thread int _dex_exc_top = -1;
+#endif
 
 // A thrown message built at runtime — `throw Exception("no " + name)` — is a
 // DexString nothing can own across the throw: longjmp skips every release the
@@ -51,7 +63,13 @@ static __thread int _dex_exc_top = -1;
 //
 // Bounded, and truncation is preferable to the alternatives: an allocation here
 // would need an owner across the unwind, which is the problem being solved.
+#ifdef DEX_GREEN
+static __thread char _dex_exc_msg__g[DEX_EXCEPTION_MESSAGE_MAX];
+__attribute__((noinline)) static __typeof__(_dex_exc_msg__g)* _dex_exc_msg__at(void) { __typeof__(_dex_exc_msg__g)* p = &_dex_exc_msg__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_exc_msg (*_dex_exc_msg__at())
+#else
 static __thread char _dex_exc_msg[DEX_EXCEPTION_MESSAGE_MAX];
+#endif
 
 // The cleanup stack: what has to be released if an exception unwinds past it.
 //
@@ -90,8 +108,20 @@ static __thread char _dex_exc_msg[DEX_EXCEPTION_MESSAGE_MAX];
 #define DEX_WATCH(addr) ((void*)((size_t)(addr) | DEX_CLEANUP_WATCH_PTR))
 #define DEX_WATCH_BOX(addr) ((void*)((size_t)(addr) | DEX_CLEANUP_WATCH_BOX))
 #define DEX_CLEANUP_MAX 4096
+#ifdef DEX_GREEN
+static __thread void* _dex_cleanup_stack__g[DEX_CLEANUP_MAX];
+__attribute__((noinline)) static __typeof__(_dex_cleanup_stack__g)* _dex_cleanup_stack__at(void) { __typeof__(_dex_cleanup_stack__g)* p = &_dex_cleanup_stack__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_cleanup_stack (*_dex_cleanup_stack__at())
+#else
 static __thread void* _dex_cleanup_stack[DEX_CLEANUP_MAX];
+#endif
+#ifdef DEX_GREEN
+static __thread size_t _dex_cleanup_top__g = 0;
+__attribute__((noinline)) static __typeof__(_dex_cleanup_top__g)* _dex_cleanup_top__at(void) { __typeof__(_dex_cleanup_top__g)* p = &_dex_cleanup_top__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_cleanup_top (*_dex_cleanup_top__at())
+#else
 static __thread size_t _dex_cleanup_top = 0;
+#endif
 
 // Registering is only worth anything when something above can catch: with no
 // exception frame live, a throw exits the process and nothing unwinds. That
@@ -198,9 +228,27 @@ static void _dex_exc_stage(const char* msg) {
 // enough — and `message` is excluded from that promise: the copy carries a
 // pointer the unwind frees, which the catch overwrites with a fresh string
 // before anything can read it.
+#ifdef DEX_GREEN
+static __thread char _dex_exc_payload__g[DEX_EXCEPTION_PAYLOAD_MAX];
+__attribute__((noinline)) static __typeof__(_dex_exc_payload__g)* _dex_exc_payload__at(void) { __typeof__(_dex_exc_payload__g)* p = &_dex_exc_payload__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_exc_payload (*_dex_exc_payload__at())
+#else
 static __thread char _dex_exc_payload[DEX_EXCEPTION_PAYLOAD_MAX];
+#endif
+#ifdef DEX_GREEN
+static __thread size_t _dex_exc_payload_size__g = 0;
+__attribute__((noinline)) static __typeof__(_dex_exc_payload_size__g)* _dex_exc_payload_size__at(void) { __typeof__(_dex_exc_payload_size__g)* p = &_dex_exc_payload_size__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_exc_payload_size (*_dex_exc_payload_size__at())
+#else
 static __thread size_t _dex_exc_payload_size = 0;
+#endif
+#ifdef DEX_GREEN
+static __thread const char* _dex_exc_payload_type__g = 0;
+__attribute__((noinline)) static __typeof__(_dex_exc_payload_type__g)* _dex_exc_payload_type__at(void) { __typeof__(_dex_exc_payload_type__g)* p = &_dex_exc_payload_type__g; __asm__ volatile("" : "+r"(p)); return p; }
+#define _dex_exc_payload_type (*_dex_exc_payload_type__at())
+#else
 static __thread const char* _dex_exc_payload_type = 0;
+#endif
 
 static void _dex_exc_stage_payload(const void* src, size_t n) {
     if (n > DEX_EXCEPTION_PAYLOAD_MAX) {

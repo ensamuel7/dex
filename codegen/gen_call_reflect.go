@@ -190,6 +190,13 @@ func (g *Generator) genReflectSubject(out *strings.Builder, subject ast.Expr) {
 		// still refuses a call result — that struct owns its fields, and a copy
 		// of it would leave them with no owner.
 		tmp := g.nextTemp()
+		if g.hoistingEnabled() {
+			var elem strings.Builder
+			g.genExpr(&elem, subject)
+			g.stmtPrelude.WriteString(fmt.Sprintf("%s %s = %s; ", g.cType(g.typeOfExpr(subject)), tmp, elem.String()))
+			out.WriteString("&" + tmp)
+			return
+		}
 		out.WriteString(fmt.Sprintf("({ %s %s = ", g.cType(g.typeOfExpr(subject)), tmp))
 		g.genExpr(out, subject)
 		out.WriteString(fmt.Sprintf("; &%s; })", tmp))

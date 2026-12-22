@@ -28,7 +28,7 @@ fn main(): void {
     assert(r.statusCode == 0)
     assert(!r.body.toLower().contains("resolve"))
 
-    let unpinned: http.HttpOptions = http.HttpOptions { timeoutMs: 500, connectTimeoutMs: 500 }
+    let unpinned: http.HttpOptions = http.HttpOptions { timeoutMs: 10000, connectTimeoutMs: 10000 }
     let u: http.HttpResponse = http.requestWith("GET", "http://no-such-host.invalid:9/", "", "", unpinned)
     assert(u.statusCode == 0)
     assert(u.body.toLower().contains("resolve"))

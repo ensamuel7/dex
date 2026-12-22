@@ -10,6 +10,9 @@ import (
 )
 
 func TestObjectReplacesMalloc(t *testing.T) {
+	cache := t.TempDir()
+	t.Setenv("HOME", cache)
+	t.Setenv("XDG_CACHE_HOME", cache)
 	link, err := Link("cc")
 	if err != nil {
 		t.Fatal(err)

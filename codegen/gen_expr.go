@@ -231,57 +231,44 @@ func (g *Generator) genExpr(out *strings.Builder, expr ast.Expr) {
 				fn = "dex_array_struct_slice"
 			}
 		}
+		subj := g.nextTemp()
+		res := g.nextTemp()
+		cT := g.cType(arrType)
+		out.WriteString(fmt.Sprintf("({ %s %s = ", cT, subj))
+		g.genExpr(out, e.Array)
+		out.WriteString(fmt.Sprintf("; %s %s = %s(%s, ", cT, res, fn, subj))
+		if e.Start != nil {
+			g.genExpr(out, e.Start)
+		} else {
+			out.WriteString("0")
+		}
+		out.WriteString(", ")
+		if e.End != nil {
+			g.genExpr(out, e.End)
+		} else {
+			out.WriteString(subj + "->len")
+		}
+		out.WriteString("); ")
 		if fn == "dex_array_struct_slice" {
 			// The runtime copies the elements' bytes, so the slice shares every
 			// string, array and enum node they point at with the array it came
 			// from, and both release them. Each copied element takes its own
 			// references, as a struct copied out of an array does.
 			elemType := ast.StructArrayElemType(arrType)
-			slot := g.nextTemp()
 			at := g.nextTemp()
 			var retains strings.Builder
-			g.emitRetainValue(&retains, " ", fmt.Sprintf("((%s*)%s->data)[%s]", g.cType(elemType), slot, at), elemType)
+			g.emitRetainValue(&retains, " ", fmt.Sprintf("((%s*)%s->data)[%s]", g.cType(elemType), res, at), elemType)
 			if retains.Len() > 0 {
-				out.WriteString(fmt.Sprintf("({ DexArrayStruct* %s = ", slot))
+				out.WriteString(fmt.Sprintf("for (int %s = 0; %s < %s->len; %s++) {%s} ",
+					at, at, res, at, strings.ReplaceAll(retains.String(), "\n", "")))
 			}
-			out.WriteString(fmt.Sprintf("%s(", fn))
-			g.genExpr(out, e.Array)
-			out.WriteString(", ")
-			if e.Start != nil {
-				g.genExpr(out, e.Start)
-			} else {
-				out.WriteString("0")
-			}
-			out.WriteString(", ")
-			if e.End != nil {
-				g.genExpr(out, e.End)
-			} else {
-				g.genExpr(out, e.Array)
-				out.WriteString("->len")
-			}
-			out.WriteString(")")
-			if retains.Len() > 0 {
-				out.WriteString(fmt.Sprintf("; for (int %s = 0; %s < %s->len; %s++) {%s} %s; })",
-					at, at, slot, at, strings.ReplaceAll(retains.String(), "\n", ""), slot))
-			}
-		} else {
-			out.WriteString(fmt.Sprintf("%s(", fn))
-			g.genExpr(out, e.Array)
-			out.WriteString(", ")
-			if e.Start != nil {
-				g.genExpr(out, e.Start)
-			} else {
-				out.WriteString("0")
-			}
-			out.WriteString(", ")
-			if e.End != nil {
-				g.genExpr(out, e.End)
-			} else {
-				g.genExpr(out, e.Array)
-				out.WriteString("->len")
-			}
-			out.WriteString(")")
 		}
+		if g.isNewAlloc(e.Array) {
+			var rel strings.Builder
+			g.emitReleaseVar(&rel, "", subj, arrType)
+			out.WriteString(strings.ReplaceAll(rel.String(), "\n", " "))
+		}
+		out.WriteString(res + "; })")
 
 	case *ast.ArrayLitExpr:
 		if e.AsJsonValue {

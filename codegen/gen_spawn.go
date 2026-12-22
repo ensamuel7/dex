@@ -36,7 +36,7 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 		var sw strings.Builder
 		sw.WriteString(fmt.Sprintf("void %s(void* _raw) {\n", wrapperName))
 		sw.WriteString(fmt.Sprintf("    %s* _ctx = (%s*)_raw;\n", ctxType, ctxType))
-		sw.WriteString("    DexChan* _ch = _ctx->_ch;\n")
+		sw.WriteString("    DexChan* volatile _ch = _ctx->_ch;\n")
 		for _, cv := range captured {
 			sw.WriteString(fmt.Sprintf("    %s %s = _ctx->%s;\n", g.cType(cv.typ), cv.name, cv.name))
 		}
@@ -109,9 +109,13 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 		// Build wrapper function
 		g.spawnWrappers.WriteString(fmt.Sprintf("void %s(void* _raw) {\n", wrapperName))
 		g.spawnWrappers.WriteString(fmt.Sprintf("    %s* _ctx = (%s*)_raw;\n", ctxType, ctxType))
-		g.spawnWrappers.WriteString("    DexChan* _ch = _ctx->_ch;\n")
+		g.spawnWrappers.WriteString("    DexChan* volatile _ch = _ctx->_ch;\n")
 		for i := range call.Args {
-			g.spawnWrappers.WriteString(fmt.Sprintf("    %s _a%d = _ctx->_a%d;\n", g.cType(argTypes[i]), i, i))
+			qual := ""
+			if ast.IsHeapType(argTypes[i]) {
+				qual = " volatile"
+			}
+			g.spawnWrappers.WriteString(fmt.Sprintf("    %s%s _a%d = _ctx->_a%d;\n", g.cType(argTypes[i]), qual, i, i))
 		}
 		g.spawnWrappers.WriteString("    free(_raw);\n")
 

@@ -1148,8 +1148,14 @@ static void* dex_g_timer_main(void* arg) {
             pthread_cond_wait(&dex_g_timer_cond, &dex_g_timer_mu);
         } else {
             uint64_t at = dex_g_timers[0].at;
+#if defined(__APPLE__)
+            uint64_t wait = at > now ? at - now : 0;
+            struct timespec rel = { (time_t)(wait / 1000000000ull), (long)(wait % 1000000000ull) };
+            pthread_cond_timedwait_relative_np(&dex_g_timer_cond, &dex_g_timer_mu, &rel);
+#else
             struct timespec until = { (time_t)(at / 1000000000ull), (long)(at % 1000000000ull) };
             pthread_cond_timedwait(&dex_g_timer_cond, &dex_g_timer_mu, &until);
+#endif
         }
     }
     return NULL;

@@ -2512,8 +2512,7 @@ It is off by default while it is new. Measured on a 4-core server against the
 threaded build, Go and Rust (tokio): message passing and many waiting tasks are
 faster, and an HTTP server holding thousands of slow connections served more
 requests with a fraction of the threads; spawning in bulk is still slower than
-Go. Linux only for now: on macOS `DEX_GREEN=1` builds with threads and says so
-(`DEX_GREEN=force` builds green anyway, for working on the runtime). A program
+Go. It builds on Linux and macOS alike. A program
 that forks its HTTP server into processes (`http.fork`, `http.listenMulti`)
 runs it as one process in a green build, with a note on stderr.
 

@@ -343,7 +343,7 @@ rather than at the next C function to receive it.
 
 ## Green threads (experimental, `DEX_GREEN=1`)
 
-Opt-in only, and Linux only (macOS builds threads unless `DEX_GREEN=force`).
+Opt-in only, on Linux and macOS (`DEX_GREEN=force` is a synonym for `1`).
 Without the variable the compiler emits none of it, so the default build is
 unchanged; keep it that way until it is made the default. The runtime is
 `codegen/cruntime/green.c`, emitted only for a program that spawns or runs an
@@ -372,13 +372,22 @@ event loop (`greenMain`).
   first 4096 only, the rest checked for overflow as their task leaves. Nothing
   may fault a fresh stack's page in under `dex_g_stack_mu`: one write there
   took skynet from 0.56 s to 0.95.
-- **Verify** on Linux: the green tests, `DEX_GREEN=1 dex test .`, and the same
-  under `DEX_SANITIZE=thread` (with `setarch -R`) and `address,undefined`.
-  Green ASan fails `httpAfterResponse` as of 2026-12-16: the test exits with a
-  channel GCC proved unreachable (the code after `os.exit` is dropped), and
-  only the threaded build happens to find a stale pointer to it. macOS with
-  `force` crashed in a bulk-spawn benchmark before the accessor fix and has
-  not been tried since.
+- **The timer thread waits relatively on macOS.** Linux's condition variable
+  is set to `CLOCK_MONOTONIC`; macOS has no `pthread_condattr_setclock`, so an
+  absolute monotonic deadline read as realtime was always past and the timer
+  thread spun a core whenever a task slept. `pthread_cond_timedwait_relative_np`
+  there; `TestGreenSleepersLeaveTheCPUIdle` pins it.
+- **A spawn wrapper keeps its references in `volatile` slots** (`_ch`, and the
+  heap arguments of `spawn f(...)`). GCC proves a call that ends in `os.exit`
+  never returns and drops the send and release after it, so the channel's only
+  pointer was dead and LeakSanitizer reported it at exit (`httpAfterResponse`
+  under green ASan); clang kept it in a register by chance.
+- **Verify:** `DEX_GREEN=1 dex test .`, the same under
+  `DEX_SANITIZE=address,undefined` (gcc and clang on Linux, clang on macOS) and
+  under `DEX_SANITIZE=thread` (Linux, with `setarch -R`), and the programs in
+  `PerformanceTest/green-threads` in a loop. All clean on 2026-12-22, with 20
+  runs of each program on macOS under both allocators; TSan on macOS was not
+  run.
 
 ## mimalloc (opt-in, `DEX_MALLOC=mimalloc`)
 

@@ -2,10 +2,12 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestKeepLastOccurrence(t *testing.T) {
@@ -164,5 +166,27 @@ func TestAllocatorObject(t *testing.T) {
 	t.Setenv("DEX_SANITIZE", "")
 	if flags, err := allocatorFlags("cc", false); err != nil || len(flags) == 0 || filepath.Base(flags[0]) != "mimalloc.o" {
 		t.Errorf("DEX_MALLOC=mimalloc: got %q, %v", flags, err)
+	}
+}
+
+func TestGreenSleepersLeaveTheCPUIdle(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "nap.dx")
+	body := "import \"time\"\n\nfn nap(ms: int): int {\n    time.sleep(ms)\n    return ms\n}\n\nfn main(): void {\n    let a = spawn nap(800)\n    let b = spawn nap(1000)\n    assert(receive(a) + receive(b) == 1800)\n}\n"
+	if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	t.Setenv("DEX_GREEN", "1")
+	bin, err := build(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if cpu := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime(); cpu > 300*time.Millisecond {
+		t.Errorf("two tasks asleep for a second used %v of CPU", cpu)
 	}
 }

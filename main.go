@@ -820,15 +820,7 @@ func configureGen(gen *codegen.Generator) (bool, error) {
 		gen.EnableProfile()
 	}
 	if g := os.Getenv("DEX_GREEN"); g == "1" || g == "force" {
-		// Clang on macOS may keep a thread-local's address across a call, so a
-		// task that resumed on another thread could use the old thread's; a
-		// green task hung in the allocator that way. Linux reads them through
-		// %fs on every access.
-		if runtime.GOOS == "darwin" && g != "force" {
-			fmt.Fprintln(os.Stderr, "dex: green threads are Linux-only for now; building with OS threads")
-		} else {
-			gen.EnableGreen()
-		}
+		gen.EnableGreen()
 	}
 	return memCheck, nil
 }

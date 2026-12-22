@@ -380,6 +380,34 @@ event loop (`greenMain`).
   `force` crashed in a bulk-spawn benchmark before the accessor fix and has
   not been tried since.
 
+## mimalloc (opt-in, `DEX_MALLOC=mimalloc`)
+
+`mimalloc/` is mimalloc 3.7.2's `src`, `include` and `LICENSE`, unmodified and
+embedded. `mimalloc.Link` compiles `src/static.c` once per compiler (keyed on
+its path, `--version` and the flags) into `os.UserCacheDir()/dex/`, renaming
+the object into place so parallel builds cannot see half of one, and `build`
+puts it ahead of the program's C. Without the variable nothing changes.
+
+- **One allocator per process.** The object defines `malloc` and the rest, so
+  every C library an external module links allocates from it too; that is what
+  makes `owned string` (the shim mallocs, Dex frees) and a library freeing what
+  Dex handed it safe. On macOS it becomes the default malloc zone. On Linux
+  the executable has to export the symbols or a library `dlopen`ed later
+  (glibc's NSS modules behind `getaddrinfo`, SASL plugins) gets glibc's
+  `calloc` and frees into mimalloc: GNU ld exported `malloc`, `free` and
+  `realloc` only, because a linked library referenced them, and not `calloc`.
+  `exports.list`, passed as `-Wl,--dynamic-list`, names every entry point.
+- **Transparent huge pages are off** (`MI_DEFAULT_ALLOW_THP=0`;
+  `MIMALLOC_ALLOW_THP=1` turns them back on). On the Synteq box (THP
+  `madvise`) a fanout of 10,000 blocked requests peaked at 5.2 GB and ran in
+  1.7 s against the system allocator's 440 MB and 0.8 s; with them off it is
+  0.83 s and 0.9 GB. The remaining doubling is a page per size class per OS
+  thread, and no option measured (eager commit, purge delay, page retain,
+  commit on demand) took it lower.
+- **Refused with `DEX_MEM_CHECK` and `DEX_SANITIZE`**, which need the system
+  allocator, and invisible to `leaks`, which walks malloc zones: a leak sweep
+  with it linked reports zero whatever the program does.
+
 ## Struct field layout
 
 A user struct's C definition lists its fields sorted by alignment, widest

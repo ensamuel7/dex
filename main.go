@@ -25,6 +25,7 @@ import (
 	"github.com/ensamuel7/dex/docgen"
 	"github.com/ensamuel7/dex/lexer"
 	"github.com/ensamuel7/dex/lsp"
+	"github.com/ensamuel7/dex/mimalloc"
 	"github.com/ensamuel7/dex/parser"
 	"github.com/ensamuel7/dex/resolve"
 	"github.com/ensamuel7/dex/stdlib"
@@ -638,6 +639,17 @@ func build(filename string) (string, error) {
 	if memCheck {
 		args = append(args, "-g", "-fno-omit-frame-pointer")
 	}
+	allocator, err := allocatorFlags(compiler, memCheck)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range allocator {
+		if strings.HasPrefix(f, "-Wl,") {
+			libflags = append(libflags, f)
+		} else {
+			args = append(args, f)
+		}
+	}
 	if err := compileC(compiler, cFile, cCode, binaryPath, args, libflags, splittable(program)); err != nil {
 		return "", err
 	}
@@ -731,6 +743,23 @@ func sanitizers() ([]string, error) {
 		return nil, fmt.Errorf("DEX_SANITIZE: memory cannot be combined with address or leak")
 	}
 	return out, nil
+}
+
+func allocatorFlags(compiler string, memCheck bool) ([]string, error) {
+	switch v := os.Getenv("DEX_MALLOC"); v {
+	case "", "system":
+		return nil, nil
+	case "mimalloc":
+	default:
+		return nil, fmt.Errorf("DEX_MALLOC: unknown allocator %q (system, mimalloc)", v)
+	}
+	if memCheck {
+		return nil, fmt.Errorf("DEX_MALLOC=mimalloc cannot be combined with DEX_MEM_CHECK: the checker needs every object to come from the system allocator")
+	}
+	if names, _ := sanitizers(); len(names) > 0 {
+		return nil, fmt.Errorf("DEX_MALLOC=mimalloc cannot be combined with DEX_SANITIZE: a sanitizer replaces the allocator itself")
+	}
+	return mimalloc.Link(compiler)
 }
 
 func sanitizerFlags() ([]string, error) {

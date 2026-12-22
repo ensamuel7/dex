@@ -55,6 +55,22 @@ unit. If a split build fails, dex says so and builds the program again as one
 unit. `DEX_KEEP_C=1` keeps the generated C in `build/`. See
 `csplit/README.md` for the design and measurements.
 
+`DEX_MALLOC=mimalloc` links [mimalloc](https://github.com/microsoft/mimalloc)
+3.7.2 into the program in place of the system's `malloc`; `DEX_MALLOC=system`,
+the default, leaves it out. The compiler carries mimalloc's source and builds it
+once per C compiler into the user cache directory (`~/Library/Caches/dex` on
+macOS, `~/.cache/dex` on Linux), so only the first build pays the few seconds
+it takes. It replaces `malloc` for the whole process, the C libraries an
+external module links included, so memory one side allocates and the other
+frees always meets the same allocator. A program that allocates heavily runs
+15–50% faster with it (building and filtering 100,000 structs a pass: 166 ms
+to 83 on an M3, 267 to 165 on a 4-core x86 server); one that mostly waits on
+the network gains nothing, and with thousands of OS threads blocked at once
+its peak memory is about twice the system allocator's, because each thread
+keeps pages of its own. It cannot be combined with
+`DEX_MEM_CHECK` or `DEX_SANITIZE`, which need the system allocator, and the
+macOS `leaks` tool cannot see its memory, so a leak sweep builds without it.
+
 ---
 
 ## Program Structure

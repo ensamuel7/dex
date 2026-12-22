@@ -133,3 +133,36 @@ func TestAGenericStructInstantiatedFromTwoModulesIsDefinedOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestAllocatorObject(t *testing.T) {
+	cases := []struct {
+		malloc, sanitize string
+		memCheck         bool
+		want             string
+	}{
+		{"", "", false, ""},
+		{"system", "", true, ""},
+		{"jemalloc", "", false, "unknown allocator \"jemalloc\""},
+		{"mimalloc", "", true, "cannot be combined with DEX_MEM_CHECK"},
+		{"mimalloc", "address", false, "cannot be combined with DEX_SANITIZE"},
+	}
+	for _, c := range cases {
+		t.Setenv("DEX_MALLOC", c.malloc)
+		t.Setenv("DEX_SANITIZE", c.sanitize)
+		flags, err := allocatorFlags("cc", c.memCheck)
+		if c.want == "" {
+			if err != nil || flags != nil {
+				t.Errorf("DEX_MALLOC=%q: got %q, %v", c.malloc, flags, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("DEX_MALLOC=%q DEX_SANITIZE=%q memCheck=%v: got %v, want %q", c.malloc, c.sanitize, c.memCheck, err, c.want)
+		}
+	}
+	t.Setenv("DEX_MALLOC", "mimalloc")
+	t.Setenv("DEX_SANITIZE", "")
+	if flags, err := allocatorFlags("cc", false); err != nil || len(flags) == 0 || filepath.Base(flags[0]) != "mimalloc.o" {
+		t.Errorf("DEX_MALLOC=mimalloc: got %q, %v", flags, err)
+	}
+}

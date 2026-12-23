@@ -35,7 +35,14 @@ func (g *Generator) genExpr(out *strings.Builder, expr ast.Expr) {
 			// A raw carriage return inside a C char literal reads as a line end.
 			out.WriteString("'\\r'")
 		default:
-			out.WriteString(fmt.Sprintf("'%c'", e.Value))
+			// A char is a byte. A NUL or another control byte written raw is
+			// a stray byte in the C source, and one past 0x7f would be
+			// written as its UTF-8 sequence, two bytes in one char literal.
+			if e.Value < 0x20 || (e.Value >= 0x7f && e.Value <= 0xff) {
+				out.WriteString(fmt.Sprintf("'\\%03o'", e.Value))
+			} else {
+				out.WriteString(fmt.Sprintf("'%c'", e.Value))
+			}
 		}
 
 	case *ast.FloatLit:
@@ -606,7 +613,7 @@ func (g *Generator) genStringCompare(out *strings.Builder, e *ast.BinaryExpr, op
 
 func (g *Generator) stringOperand(expr ast.Expr) string {
 	if lit, ok := expr.(*ast.StringLit); ok {
-		return fmt.Sprintf("%q", lit.Value)
+		return cQuote(lit.Value)
 	}
 	var b strings.Builder
 	g.genBorrowed(&b, expr)
@@ -639,7 +646,7 @@ func isStringLiteral(expr ast.Expr) bool {
 func (g *Generator) genStringData(out *strings.Builder, expr ast.Expr) {
 	if lit, ok := expr.(*ast.StringLit); ok {
 		// String literals: just emit the C string literal directly for strcmp
-		out.WriteString(fmt.Sprintf("%q", lit.Value))
+		out.WriteString(cQuote(lit.Value))
 		return
 	}
 	g.genBorrowed(out, expr)

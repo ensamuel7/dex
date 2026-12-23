@@ -1,5 +1,7 @@
 package ast
 
+import "strings"
+
 func DisplayType(t Type) string {
 	switch t {
 	case TypeNull:
@@ -95,6 +97,9 @@ func DisplayType(t Type) string {
 		if IsTypeParamType(t) {
 			return TypeParamName(t)
 		}
+		if IsHandleType(t) {
+			return displayHandle(t)
+		}
 		return "unknown"
 	}
 }
@@ -107,4 +112,18 @@ func displayGrouped(t Type) string {
 		return "(" + DisplayType(t) + ")"
 	}
 	return DisplayType(t)
+}
+
+// displayHandle names an external handle type as it is written, `c.File`. In a
+// user module the external module's key is `<module>__<name>`, to keep it
+// local to that file; the part before the separator is internal.
+func displayHandle(t Type) string {
+	module := HandleModule(t)
+	if i := strings.LastIndex(module, "__"); i >= 0 {
+		module = module[i+2:]
+	}
+	if module == "" {
+		return HandleName(t)
+	}
+	return module + "." + HandleName(t)
 }

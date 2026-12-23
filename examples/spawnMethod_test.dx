@@ -1,0 +1,94 @@
+// `spawn recv.method(args)` runs a method on another thread. It was read as a
+// call to a module function named after the receiver, `w_run`, which does not
+// exist, so the checker accepted the program and the C compile failed. The
+// receiver and the arguments are evaluated where the spawn is written and moved
+// to the task, as a function's arguments are; the receiver is a copy, as a
+// struct a spawn block captures is.
+
+import "str"
+
+interface Greeter {
+    fn greet(who: string): string
+}
+
+struct Worker {
+    name: string
+    tags: string[]
+
+    fn label(times: int): string {
+        return self.name + " x" + str.fromInt(times)
+    }
+
+    fn compute(n: int): int {
+        return n * self.tags.len()
+    }
+
+    fn joined(sep: string): string {
+        let out: string = ""
+        foreach (self.tags as t) {
+            if (out != "") {
+                out = out + sep
+            }
+
+            out = out + t
+        }
+
+        return out
+    }
+
+    fn rename(to: string): string {
+        self.name = to
+        return self.name
+    }
+
+    fn greet(who: string): string {
+        return self.name + " greets " + who
+    }
+}
+
+struct Team {
+    lead: Worker
+}
+
+fn worker(name: string): Worker {
+    return Worker { name: name, tags: ["a", "b", "c"] }
+}
+
+fn main(): void {
+    let w: Worker = worker("w")
+
+    // A value from a method.
+    let t1 = spawn w.label(2)
+    assert(receive(t1) == "w x2")
+    let t2 = spawn w.compute(5)
+    assert(receive(t2) == 15)
+
+    // A heap argument built at the spawn, and one borrowed from a local.
+    let t3 = spawn w.joined("-" + "-")
+    assert(receive(t3) == "a--b--c")
+    let sep: string = "/"
+    let t4 = spawn w.joined(sep)
+    assert(receive(t4) == "a/b/c")
+
+    // The receiver is a copy: a mutating method changes the task's, not ours.
+    let t5 = spawn w.rename("other")
+    assert(receive(t5) == "other")
+    assert(w.name == "w")
+
+    // A receiver reached through a field, and one built by a call.
+    let team: Team = Team { lead: worker("lead") }
+    let t6 = spawn team.lead.label(1)
+    assert(receive(t6) == "lead x1")
+    let t7 = spawn worker("made").label(3)
+    assert(receive(t7) == "made x3")
+
+    // Through an interface.
+    let g: Greeter = w
+    let t8 = spawn g.greet("you")
+    assert(receive(t8) == "w greets you")
+
+    // Fire and forget, many at once.
+    for (let i: int = 0; i < 100; i++) {
+        spawn w.label(i)
+    }
+}

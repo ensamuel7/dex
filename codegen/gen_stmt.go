@@ -687,8 +687,14 @@ func (g *Generator) genStmtInner(out *strings.Builder, stmt ast.Stmt, indent int
 		exhaustive := isPayloadEnum && !s.HasDefault && len(s.Cases) > 0
 		for i, sc := range s.Cases {
 			last := i == len(s.Cases)-1
-			if exhaustive && last && i > 0 {
-				out.WriteString(fmt.Sprintf("%s} else {\n", prefix))
+			if exhaustive && last {
+				// The only arm of a one-variant switch is a plain block: an
+				// `if` on the tag left C a path off the end of the function.
+				if i == 0 {
+					out.WriteString(fmt.Sprintf("%s{\n", prefix))
+				} else {
+					out.WriteString(fmt.Sprintf("%s} else {\n", prefix))
+				}
 				g.pushScope()
 				g.genEnumPatternBindings(out, prefix+"    ", tagVar, tagType, sc.Values)
 				for _, stmt := range sc.Body {
@@ -767,7 +773,7 @@ func (g *Generator) genStmtInner(out *strings.Builder, stmt ast.Stmt, indent int
 		// A literal message is static storage and can be thrown directly.
 		if call, ok := s.Value.(*ast.CallExpr); ok && call.Name == "Exception" && len(call.Args) == 1 {
 			if strLit, isLit := call.Args[0].(*ast.StringLit); isLit {
-				out.WriteString(fmt.Sprintf("%s_dex_throw(\"Exception\", %q);\n", prefix, strLit.Value))
+				out.WriteString(fmt.Sprintf("%s_dex_throw(\"Exception\", %s);\n", prefix, cQuote(strLit.Value)))
 				break
 			}
 			g.genThrowMessage(out, prefix, call.Args[0], false)

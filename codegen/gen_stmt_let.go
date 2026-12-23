@@ -135,7 +135,7 @@ func (g *Generator) genLetStmt(out *strings.Builder, s *ast.LetStmt, prefix stri
 		if ast.HasAnnotation(s.Annotations, ast.AnnotRegion) {
 			// #[region] string — allocate from arena
 			if strLit, ok := s.Value.(*ast.StringLit); ok {
-				out.WriteString(fmt.Sprintf("%sDexString* %s = dex_arena_string(_arena, %q, %d);\n", prefix, s.Name, strLit.Value, len(strLit.Value)))
+				out.WriteString(fmt.Sprintf("%sDexString* %s = dex_arena_string(_arena, %s, %d);\n", prefix, s.Name, cQuote(strLit.Value), len(strLit.Value)))
 			} else {
 				out.WriteString(fmt.Sprintf("%sDexString* %s = ", prefix, s.Name))
 				g.genExpr(out, s.Value)

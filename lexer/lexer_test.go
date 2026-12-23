@@ -328,7 +328,7 @@ func TestUnterminatedString(t *testing.T) {
 }
 
 func TestUnknownEscapeSequence(t *testing.T) {
-	input := `"hello\x"`
+	input := `"hello\q"`
 	_, err := New(input).Tokenize()
 	if err == nil {
 		t.Fatal("expected error for unknown escape sequence")

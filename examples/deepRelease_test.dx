@@ -161,21 +161,15 @@ fn exprs(n: int): int {
 }
 
 fn holders(n: int): int {
-    let h: Holder = Holder {
-        f: fn(x: int): int {
-            return x
-        },
-        n: 0
-    }
+    let h: Holder = Holder { f: fn(x: int): int {
+        return x
+    }, n: 0 }
 
     for (let i: int = 0; i < n; i++) {
         let prev: Holder = h
-        h = Holder {
-            f: fn(x: int): int {
-                return prev.n + x
-            },
-            n: i
-        }
+        h = Holder { f: fn(x: int): int {
+            return prev.n + x
+        }, n: i }
     }
 
     return h.n

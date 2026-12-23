@@ -114,6 +114,11 @@ type Token struct {
 	File  string
 	Line  int
 	Col   int
+	// Raw is a string or char literal's text as written between its
+	// delimiters, escapes unexpanded, for the formatter to print back: Value
+	// is decoded, and re-escaping it cannot tell `\u{e9}` from a written é.
+	// Empty for every other kind, and for a token not read from source.
+	Raw string
 }
 
 func (k TokenKind) String() string {

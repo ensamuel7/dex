@@ -482,7 +482,10 @@ func frontend(filename string) (*ast.Program, error) {
 	if err := resolve.CheckModuleImports(resolve.ExtractImports(tokens), absSourceDir, filename); err != nil {
 		return nil, err
 	}
-	moduleTypes := resolve.PreRegisterUserStructs(resolve.ExtractImports(tokens), absSourceDir)
+	moduleTypes, err := resolve.PreRegisterUserStructsErr(resolve.ExtractImports(tokens), absSourceDir)
+	if err != nil {
+		return nil, err
+	}
 	aliases, err := resolve.ModuleAliases(resolve.ExtractImports(tokens), absSourceDir, filename)
 	if err != nil {
 		return nil, err

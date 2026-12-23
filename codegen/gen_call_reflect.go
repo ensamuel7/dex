@@ -112,7 +112,7 @@ func (g *Generator) genReflectCallBody(out *strings.Builder, e *ast.CallExpr) bo
 		out.WriteString(", ")
 		// The key is read only, so a minted one is released after the statement.
 		if lit, isLit := e.Args[2].(*ast.StringLit); isLit {
-			out.WriteString(fmt.Sprintf("%q", lit.Value))
+			out.WriteString(cQuote(lit.Value))
 		} else {
 			out.WriteString("(")
 			g.genBorrowed(out, e.Args[2])
@@ -273,7 +273,7 @@ func (g *Generator) genReflectFieldTags(out *strings.Builder, def *ast.StructDef
 	keyVar := g.nextTemp()
 	out.WriteString("({ const char* " + keyVar + " = ")
 	if lit, isLit := key.(*ast.StringLit); isLit {
-		out.WriteString(fmt.Sprintf("%q", lit.Value))
+		out.WriteString(cQuote(lit.Value))
 	} else {
 		out.WriteString("(")
 		g.genBorrowed(out, key)

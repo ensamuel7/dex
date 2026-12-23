@@ -24,55 +24,7 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 		// Spawn block: spawn { body }
 		// Determine captured variables from outer scope used in body
 		captured := g.findCapturedVars(e.Body)
-
-		// Build context struct
-		g.spawnWrappers.WriteString(fmt.Sprintf("typedef struct { DexChan* _ch;"))
-		for _, cv := range captured {
-			g.spawnWrappers.WriteString(fmt.Sprintf(" %s %s;", g.cType(cv.typ), cv.name))
-		}
-		g.spawnWrappers.WriteString(fmt.Sprintf(" } %s;\n", ctxType))
-
-		// Build wrapper function
-		var sw strings.Builder
-		sw.WriteString(fmt.Sprintf("void %s(void* _raw) {\n", wrapperName))
-		sw.WriteString(fmt.Sprintf("    %s* _ctx = (%s*)_raw;\n", ctxType, ctxType))
-		sw.WriteString("    DexChan* volatile _ch = _ctx->_ch;\n")
-		for _, cv := range captured {
-			sw.WriteString(fmt.Sprintf("    %s %s = _ctx->%s;\n", g.cType(cv.typ), cv.name, cv.name))
-		}
-		sw.WriteString("    free(_raw);\n")
-
-		// The body runs on another thread, in a function of its own, so its
-		// locals are its own scope's: registered in the enclosing function's,
-		// they were released there, where they do not exist.
-		savedScopes := g.scopeStack
-		restoreHoist := g.isolateFrame()
-		restoreVars := g.bindCaptures(captured)
-		g.scopeStack = nil
-		g.pushScope()
-		var bodyBuf strings.Builder
-		for _, stmt := range e.Body {
-			g.genStmt(&bodyBuf, stmt, 1)
-		}
-		g.popScope(&bodyBuf, "    ")
-		g.scopeStack = savedScopes
-		restoreVars()
-		restoreHoist()
-		sw.WriteString(bodyBuf.String())
-		// The context holds a reference to every capture (taken at the call
-		// site below), released here once the body is done with it.
-		for _, cv := range captured {
-			var rel strings.Builder
-			g.emitReleaseVar(&rel, "    ", cv.name, cv.typ)
-			sw.WriteString(rel.String())
-		}
-		if e.ReturnType == ast.TypeVoid {
-			sw.WriteString(spawnDoneSignal)
-		}
-		sw.WriteString("    dex_release(_ch);\n")
-		g.spawnWrappers.WriteString(sw.String())
-		// void function — no return needed
-		g.spawnWrappers.WriteString("}\n")
+		g.emitSpawnWrapper(wrapperName, ctxType, captured, e.Body, e.ReturnType)
 
 		// Generate call site inline (using GCC statement expression)
 		retCType := g.cType(e.ReturnType)
@@ -97,6 +49,10 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 	} else if e.Call != nil {
 		// Spawn function call: spawn fn(args)
 		call := e.Call.(*ast.CallExpr)
+		if recv := g.spawnReceiver(call); recv != nil {
+			g.genSpawnMethod(out, wrapperName, ctxType, call, recv, e.ReturnType)
+			return
+		}
 
 		argTypes, coerced := g.spawnArgTypes(call)
 		// Build context struct with channel + args
@@ -179,6 +135,126 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 		out.WriteString(fmt.Sprintf("dex_spawn_submit(%s, _spawn_ctx); ", wrapperName))
 		out.WriteString("_spawn_ch; })")
 	}
+}
+
+// emitSpawnWrapper writes a spawned body's context struct and the function the
+// pool runs: it reads each capture out of the context, runs the body in a
+// frame of its own, and releases the references the context held.
+func (g *Generator) emitSpawnWrapper(wrapperName, ctxType string, captured []capturedVar, body []ast.Stmt, retType ast.Type) {
+	// Build context struct
+	g.spawnWrappers.WriteString("typedef struct { DexChan* _ch;")
+	for _, cv := range captured {
+		g.spawnWrappers.WriteString(fmt.Sprintf(" %s %s;", g.cType(cv.typ), cv.name))
+	}
+	g.spawnWrappers.WriteString(fmt.Sprintf(" } %s;\n", ctxType))
+
+	// Build wrapper function
+	var sw strings.Builder
+	sw.WriteString(fmt.Sprintf("void %s(void* _raw) {\n", wrapperName))
+	sw.WriteString(fmt.Sprintf("    %s* _ctx = (%s*)_raw;\n", ctxType, ctxType))
+	sw.WriteString("    DexChan* volatile _ch = _ctx->_ch;\n")
+	for _, cv := range captured {
+		sw.WriteString(fmt.Sprintf("    %s %s = _ctx->%s;\n", g.cType(cv.typ), cv.name, cv.name))
+	}
+	sw.WriteString("    free(_raw);\n")
+
+	// The body runs on another thread, in a function of its own, so its
+	// locals are its own scope's: registered in the enclosing function's,
+	// they were released there, where they do not exist.
+	savedScopes := g.scopeStack
+	restoreHoist := g.isolateFrame()
+	restoreVars := g.bindCaptures(captured)
+	g.scopeStack = nil
+	g.pushScope()
+	var bodyBuf strings.Builder
+	for _, stmt := range body {
+		g.genStmt(&bodyBuf, stmt, 1)
+	}
+	g.popScope(&bodyBuf, "    ")
+	g.scopeStack = savedScopes
+	restoreVars()
+	restoreHoist()
+	sw.WriteString(bodyBuf.String())
+	// The context holds a reference to every capture (taken at the call
+	// site), released here once the body is done with it.
+	for _, cv := range captured {
+		var rel strings.Builder
+		g.emitReleaseVar(&rel, "    ", cv.name, cv.typ)
+		sw.WriteString(rel.String())
+	}
+	if retType == ast.TypeVoid {
+		sw.WriteString(spawnDoneSignal)
+	}
+	sw.WriteString("    dex_release(_ch);\n")
+	g.spawnWrappers.WriteString(sw.String())
+	g.spawnWrappers.WriteString("}\n")
+}
+
+// spawnReceiver is the receiver of a spawned method call, or nil for a call to
+// a function. The checker leaves a method's receiver in Recv, or names it by a
+// dotted path in Module; a module function's call was flattened before codegen
+// and a stdlib module is no variable.
+func (g *Generator) spawnReceiver(call *ast.CallExpr) ast.Expr {
+	if call.Recv != nil {
+		return call.Recv
+	}
+	if call.Module == "" {
+		return nil
+	}
+	parts := strings.Split(call.Module, ".")
+	if _, ok := g.varTypes[parts[0]]; !ok {
+		return nil
+	}
+	var recv ast.Expr = &ast.Ident{Pos: call.Pos, Name: parts[0]}
+	for _, field := range parts[1:] {
+		recv = &ast.FieldAccessExpr{Pos: call.Pos, Object: recv, Field: field}
+	}
+	return recv
+}
+
+// genSpawnMethod spawns `recv.m(args)`. The receiver and the arguments are
+// evaluated here, in the spawning thread, and moved into the context, as a
+// function's arguments are; the body is the same call written against them,
+// so every kind of method (a struct's, an interface's, a container's, a
+// function-valued field) dispatches through the ordinary call path. Like a
+// struct a spawn block captures, the receiver is a copy.
+func (g *Generator) genSpawnMethod(out *strings.Builder, wrapperName, ctxType string, call *ast.CallExpr, recv ast.Expr, retType ast.Type) {
+	values := append([]ast.Expr{recv}, call.Args...)
+	captured := []capturedVar{{name: "_recv", typ: g.typeOfExpr(recv)}}
+	args := make([]ast.Expr, len(call.Args))
+	for i, arg := range call.Args {
+		name := fmt.Sprintf("_a%d", i)
+		captured = append(captured, capturedVar{name: name, typ: g.typeOfExpr(arg)})
+		args[i] = &ast.Ident{Pos: call.Pos, Name: name}
+	}
+	inner := *call
+	inner.Module, inner.Recv, inner.Args = "_recv", nil, args
+	var body []ast.Stmt
+	if retType == ast.TypeVoid {
+		body = []ast.Stmt{&ast.ExprStmt{Pos: call.Pos, Expr: &inner}}
+	} else {
+		body = []ast.Stmt{&ast.SendStmt{Pos: call.Pos, Value: &inner}}
+	}
+	g.emitSpawnWrapper(wrapperName, ctxType, captured, body, retType)
+
+	retCType := g.cType(retType)
+	if retCType == "void" {
+		retCType = "int" // use int for void tasks to have a valid sizeof
+	}
+	out.WriteString(fmt.Sprintf("({ DexChan* _spawn_ch = dex_chan_new(sizeof(%s), 1, %s); ", retCType, g.chanElemCleanup(retType)))
+	out.WriteString(fmt.Sprintf("%s* _spawn_ctx = (%s*)malloc(sizeof(%s)); ", ctxType, ctxType, ctxType))
+	out.WriteString("_spawn_ctx->_ch = _spawn_ch; dex_retain(_spawn_ch); ")
+	// A borrowed receiver or argument takes its own reference for the
+	// context; a minted one hands over the reference it carries.
+	for i, cv := range captured {
+		target := "_spawn_ctx->" + cv.name
+		out.WriteString(target + " = ")
+		g.genExpr(out, values[i])
+		out.WriteString("; ")
+		g.emitRetainMovedArg(out, target, values[i])
+	}
+	out.WriteString(fmt.Sprintf("dex_spawn_submit(%s, _spawn_ctx); ", wrapperName))
+	out.WriteString("_spawn_ch; })")
 }
 
 type capturedVar struct {

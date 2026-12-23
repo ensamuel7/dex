@@ -85,6 +85,7 @@ fn main(): void {
     let t = spawn {
         send(41 + 1)
     }
+
     assert(receive(t) == 42)
 
     fmt.println("chan_grow_test: all assertions passed")

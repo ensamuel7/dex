@@ -1068,7 +1068,7 @@ func (g *Generator) genStringArg(out *strings.Builder, arg ast.Expr) {
 	if argType == ast.TypeString {
 		if strLit, ok := arg.(*ast.StringLit); ok {
 			// String literal — just use C string directly
-			out.WriteString(fmt.Sprintf("%q", strLit.Value))
+			out.WriteString(cQuote(strLit.Value))
 		} else {
 			// Through genBorrowed, as genStringData is: what reaches the callee
 			// is a raw char*, so the callee cannot take ownership of the
@@ -1174,7 +1174,7 @@ func (g *Generator) genStdlibArg(out *strings.Builder, arg ast.Expr, funcDef *st
 	if argType == ast.TypeString {
 		// Stdlib functions with CName expect const char*
 		if strLit, ok := arg.(*ast.StringLit); ok {
-			out.WriteString(fmt.Sprintf("%q", strLit.Value))
+			out.WriteString(cQuote(strLit.Value))
 		} else {
 			// Only the bytes are read, and the DexString wrapping them is not
 			// handed over, so an argument that allocates — a concatenated SQL

@@ -260,35 +260,6 @@ func (g *Generator) genJsonValueMethodExpr(out *strings.Builder, recv ast.Expr, 
 	return true
 }
 
-// cQuote renders a Go string as a C string literal.
-func cQuote(s string) string {
-	var b strings.Builder
-	b.WriteByte('"')
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch c {
-		case '"':
-			b.WriteString("\\\"")
-		case '\\':
-			b.WriteString("\\\\")
-		case '\n':
-			b.WriteString("\\n")
-		case '\r':
-			b.WriteString("\\r")
-		case '\t':
-			b.WriteString("\\t")
-		default:
-			if c < 0x20 {
-				b.WriteString(fmt.Sprintf("\\%03o", c))
-			} else {
-				b.WriteByte(c)
-			}
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
-}
-
 // Both lookups return a new reference and borrow their operands, so a fresh
 // operand — the inner step of v["a"]["b"] — is released after the lookup.
 func (g *Generator) genJsonValueIndex(out *strings.Builder, e *ast.IndexExpr) {

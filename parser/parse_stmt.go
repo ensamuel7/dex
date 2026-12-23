@@ -873,7 +873,55 @@ func (p *Parser) parseExprStmt() (ast.Stmt, error) {
 	if err != nil {
 		return nil, err
 	}
+	if p.check(token.TokenAssign) {
+		if stmt, ok, err := p.pathAssign(pos, expr); ok || err != nil {
+			return stmt, err
+		}
+	}
 	return &ast.ExprStmt{Pos: pos, Expr: expr}, nil
+}
+
+// pathAssign reads an assignment whose target is an element reached through a
+// path, positioned at the `=`: `self.vals[i] = v`, `o.rows[i].x = v`. The
+// shapes that start with a bare name are recognised earlier, by lookahead.
+//
+// The path is bound once, to a local, and the element is assigned through it:
+// an array or a map is a shared pointer, so writing through the local writes
+// the field, and every ownership and evaluation-order rule an assignment to a
+// named array follows applies unchanged. It also fixes the order: the path is
+// read first, then the index and the value, as Go reads an assignment's left
+// operands before its right side, so a value that replaces the field cannot
+// redirect the write.
+func (p *Parser) pathAssign(pos ast.Pos, target ast.Expr) (ast.Stmt, bool, error) {
+	switch t := target.(type) {
+	case *ast.IndexExpr:
+		p.advance() // consume '='
+		value, err := p.parseExpr(0)
+		if err != nil {
+			return nil, true, err
+		}
+		arr := fmt.Sprintf("_dex_arr_%d_%d", pos.Line, pos.Col)
+		return &ast.BlockStmt{Pos: pos, Stmts: []ast.Stmt{
+			&ast.LetStmt{Pos: pos, Name: arr, Type: ast.TypeInferred, Value: t.Array},
+			&ast.IndexAssignStmt{Pos: pos, Array: &ast.Ident{Pos: pos, Name: arr}, Index: t.Index, Value: value},
+		}}, true, nil
+	case *ast.FieldAccessExpr:
+		idx, ok := t.Object.(*ast.IndexExpr)
+		if !ok {
+			return nil, false, nil
+		}
+		p.advance() // consume '='
+		value, err := p.parseExpr(0)
+		if err != nil {
+			return nil, true, err
+		}
+		arr := fmt.Sprintf("_dex_arr_%d_%d", pos.Line, pos.Col)
+		inner := p.elementFieldWrite(pos, arr, idx.Index, t.Field, value)
+		return &ast.BlockStmt{Pos: pos, Stmts: append([]ast.Stmt{
+			&ast.LetStmt{Pos: pos, Name: arr, Type: ast.TypeInferred, Value: idx.Array},
+		}, inner.Stmts...)}, true, nil
+	}
+	return nil, false, nil
 }
 
 func (p *Parser) parseDeferStmt() (ast.Stmt, error) {
@@ -992,6 +1040,12 @@ func (p *Parser) elementFieldAssign(pos ast.Pos, name string, index ast.Expr) (a
 		return nil, err
 	}
 
+	return p.elementFieldWrite(pos, name, index, field, value), nil
+}
+
+// elementFieldWrite is the copy-out, set, write-back of `name[index].field =
+// value`, for an array already bound to name.
+func (p *Parser) elementFieldWrite(pos ast.Pos, name string, index ast.Expr, field string, value ast.Expr) *ast.BlockStmt {
 	at := fmt.Sprintf("_dex_at_%d_%d", pos.Line, pos.Col)
 	elem := fmt.Sprintf("_dex_elem_%d_%d", pos.Line, pos.Col)
 	array := &ast.Ident{Pos: pos, Name: name}
@@ -1000,7 +1054,7 @@ func (p *Parser) elementFieldAssign(pos ast.Pos, name string, index ast.Expr) (a
 		&ast.LetStmt{Pos: pos, Name: elem, Type: ast.TypeInferred, Value: &ast.IndexExpr{Pos: pos, Array: array, Index: &ast.Ident{Pos: pos, Name: at}}},
 		&ast.FieldAssignStmt{Pos: pos, Object: &ast.Ident{Pos: pos, Name: elem}, Field: field, Value: value},
 		&ast.IndexAssignStmt{Pos: pos, Array: array, Index: &ast.Ident{Pos: pos, Name: at}, Value: &ast.Ident{Pos: pos, Name: elem}},
-	}}, nil
+	}}
 }
 
 // declaresFunction says whether this file declares a function of that name at

@@ -123,20 +123,20 @@ func collapse(raw []token.Token) []item {
 func renderInterp(raw []token.Token, lo int) (string, int) {
 	var b strings.Builder
 	b.WriteByte('"')
-	b.WriteString(escapeString(raw[lo].Value))
+	b.WriteString(literalText(raw[lo], escapeString))
 
 	i := lo + 1
 	for i < len(raw) {
 		switch raw[i].Kind {
 		case token.TokenInterpStringMid:
 			b.WriteString("}")
-			b.WriteString(escapeString(raw[i].Value))
+			b.WriteString(literalText(raw[i], escapeString))
 			b.WriteString("${")
 			i++
 			continue
 		case token.TokenInterpStringEnd:
 			b.WriteString("}")
-			b.WriteString(escapeString(raw[i].Value))
+			b.WriteString(literalText(raw[i], escapeString))
 			b.WriteByte('"')
 			return b.String(), i + 1
 		case token.TokenInterpStringStart:
@@ -190,9 +190,9 @@ func needsSpaceBefore(raw []token.Token, i int) bool {
 func render(t token.Token) string {
 	switch t.Kind {
 	case token.TokenString:
-		return `"` + escapeString(t.Value) + `"`
+		return `"` + literalText(t, escapeString) + `"`
 	case token.TokenChar:
-		return "'" + escapeChar(t.Value) + "'"
+		return "'" + literalText(t, escapeChar) + "'"
 	case token.TokenTag:
 		return "`" + t.Value + "`"
 	case token.TokenAnnotation:
@@ -206,6 +206,21 @@ func render(t token.Token) string {
 		return t.Value
 	}
 	return t.Kind.String()
+}
+
+// literalText is a string or char literal's text as it was written, so an
+// escape keeps its spelling: `\u{e9}` stays `\u{e9}`, where re-escaping the
+// decoded value would write é. A literal newline, tab or carriage return is
+// still written as its escape, as escape always did. A token with no source
+// text falls back to escape.
+func literalText(t token.Token, escape func(string) string) string {
+	if t.Raw == "" {
+		return escape(t.Value)
+	}
+	if !strings.ContainsAny(t.Raw, "\n\t\r") {
+		return t.Raw
+	}
+	return strings.NewReplacer("\n", `\n`, "\t", `\t`, "\r", `\r`).Replace(t.Raw)
 }
 
 // escapeString re-escapes a decoded literal. These are the escapes the lexer

@@ -180,7 +180,7 @@ func (g *Generator) emitReflectForStruct(out *strings.Builder, sd ast.StructDef)
 		if i > 0 {
 			out.WriteString(", ")
 		}
-		out.WriteString(fmt.Sprintf("%q", f.Tag))
+		out.WriteString(cQuote(f.Tag))
 	}
 	if n == 0 {
 		out.WriteString("0")

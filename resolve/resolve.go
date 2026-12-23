@@ -1,7 +1,9 @@
 package resolve
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -92,7 +94,18 @@ type ModuleType struct {
 // able to name a type from a module it reaches only indirectly, and restricting
 // that now would break code that reads perfectly well.
 func PreRegisterUserStructs(imports []ImportRef, sourceDir string) []ModuleType {
+	found, _ := PreRegisterUserStructsErr(imports, sourceDir)
+	return found
+}
+
+// PreRegisterUserStructsErr is PreRegisterUserStructs that also returns the
+// first error lexing a module it reaches. Such a module contributes no types,
+// so the importer would otherwise fail first, on an unknown type, and the
+// module's own error was never shown. The build reports it before parsing the
+// main file; the language server, checking one file, keeps going without it.
+func PreRegisterUserStructsErr(imports []ImportRef, sourceDir string) ([]ModuleType, error) {
 	var found []ModuleType
+	var firstErr error
 	visited := map[string]bool{}
 	mod, _ := FindMod(sourceDir)
 	ids := moduleIdentities(mod, imports, sourceDir)
@@ -101,10 +114,10 @@ func PreRegisterUserStructs(imports []ImportRef, sourceDir string) []ModuleType 
 			continue
 		}
 		if file, err := importFile(mod, sourceDir, ref.Path); err == nil {
-			preRegisterStructsFromFile(mod, file, ids, visited, &found)
+			preRegisterStructsFromFile(mod, file, ids, visited, &found, &firstErr, ast.Pos{File: ref.File, Line: ref.Line, Col: ref.Col})
 		}
 	}
-	return found
+	return found, firstErr
 }
 
 // LocalName is the name an import is known by: its alias, or its file's
@@ -317,7 +330,9 @@ func ModuleAliases(imports []ImportRef, sourceDir, file string) (map[string]stri
 	return fileAliases(mod, imports, sourceDir, file, moduleIdentities(mod, imports, sourceDir))
 }
 
-func preRegisterStructsFromFile(mod *Mod, filePath string, ids map[string]string, visited map[string]bool, found *[]ModuleType) {
+// importedAt is the position of the import that reached filePath, where a
+// file that cannot be read is reported.
+func preRegisterStructsFromFile(mod *Mod, filePath string, ids map[string]string, visited map[string]bool, found *[]ModuleType, firstErr *error, importedAt ast.Pos) {
 	absPath, err := filepath.Abs(filePath)
 	if err != nil || visited[absPath] {
 		return
@@ -330,12 +345,22 @@ func preRegisterStructsFromFile(mod *Mod, filePath string, ids map[string]string
 
 	source, err := os.ReadFile(filePath)
 	if err != nil {
+		if *firstErr == nil {
+			reason := err.Error()
+			if errors.Is(err, fs.ErrNotExist) {
+				reason = "no such file"
+			}
+			*firstErr = posError(importedAt, fmt.Errorf("cannot open user module '%s': %s", filePath, reason))
+		}
 		return
 	}
 
 	lex := lexer.NewWithFile(string(source), filePath)
 	tokens, err := lex.Tokenize()
 	if err != nil {
+		if *firstErr == nil {
+			*firstErr = err
+		}
 		return
 	}
 
@@ -373,7 +398,7 @@ func preRegisterStructsFromFile(mod *Mod, filePath string, ids map[string]string
 			continue
 		}
 		if file, err := importFile(mod, modDir, ref.Path); err == nil {
-			preRegisterStructsFromFile(mod, file, ids, visited, found)
+			preRegisterStructsFromFile(mod, file, ids, visited, found, firstErr, ast.Pos{File: filePath, Line: ref.Line, Col: ref.Col})
 		}
 	}
 }

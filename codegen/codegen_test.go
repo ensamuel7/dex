@@ -274,16 +274,28 @@ fn main(): void {
 	assertContains(t, out, "dex_release(_dex_tmp_")
 }
 
-// A literal holding a NUL is measured by strlen on the allocating path, which
-// truncates it there. The pool takes its length from sizeof and would keep the
-// whole string — a different value — so that case stays on the old path rather
-// than quietly changing what the program means. \0 is not one of the four
-// escapes the lexer accepts, but a raw NUL byte in a source file is copied into
-// the literal verbatim, which is how one gets here.
-func TestCodegenStringLiteralWithNulNotPooled(t *testing.T) {
-	out := generate(t, "fn main(): void { let s: string = \"a\x00b\" }")
-	assertContains(t, out, `dex_string_from_lit("a\x00b")`)
-	assertNotContains(t, out, "DEX_LIT_DEF(_dex_lit")
+// A literal holding a NUL keeps it. `\0` and `\x00` write one, so the
+// literal is pooled like any other, with its length from sizeof: the strlen of
+// the allocating path ended the string at the NUL.
+func TestCodegenStringLiteralWithNulIsPooledWhole(t *testing.T) {
+	out := generate(t, "fn main(): void { let s: string = \"a\\0b\" }")
+	assertContains(t, out, `DEX_LIT_DEF(_dex_lit_0, "a\000b");`)
+}
+
+// A control byte is written as three octal digits, which C reads as one byte
+// whatever follows. Go's %q wrote \x1f, and C's \x escape is greedy: followed
+// by "abc" it read as one escape, \x1fabc.
+func TestCodegenStringLiteralEscapesAreExact(t *testing.T) {
+	out := generate(t, "fn main(): void { let s: string = \"\\x1fabc \\xe9 \\u{e9}\" }")
+	assertContains(t, out, `"\037abc \351 é"`)
+}
+
+// A char is one byte: a control byte, and one past 0x7f, is written in octal.
+func TestCodegenCharEscapesAreOneByte(t *testing.T) {
+	out := generate(t, "fn main(): void {\n let a: char = '\\x1f'\n let b: char = '\\xff'\n let c: char = '\\0'\n}")
+	assertContains(t, out, `'\037'`)
+	assertContains(t, out, `'\377'`)
+	assertContains(t, out, `'\000'`)
 }
 
 func TestCodegenLetLong(t *testing.T) {

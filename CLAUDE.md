@@ -133,6 +133,11 @@ type, refusing one narrowed from `H?`, since C may write NULL.
 every handle counted as a type parameter and a function taking one failed with
 an internal instantiation error.
 
+A handle type displays as `c.File` (`displayHandle` in `ast/display.go`, which
+the checker and the LSP both render through): the module part of a user
+module's `<module>__<name>` key is internal and dropped. It rendered as
+"unknown", so `File?` given for `File` read "expected unknown, got unknown?".
+
 Refcounting does not model dependency: a statement handle outliving its
 connection handle is a use-after-free the language cannot catch. Documented
 rather than implied away.
@@ -459,6 +464,24 @@ borrowed element is retained on push (`emitRetainPushedStructFields`).
 so a lambda calling a function-typed parameter it closed over, `mw(r, next)`,
 never captured `mw` and compiled to a call to a C function of that name.
 
+## A literal is printed as it was written
+
+The lexer decodes a string or char literal into `Token.Value` and keeps its
+source text, between the delimiters, in `Token.Raw`; each part of an
+interpolated string has its own. `literalText` in `format/format.go` prints
+`Raw`, so `"\u{e9}"` stays `"\u{e9}"` rather than becoming `"é"`, falling back
+to re-escaping `Value` for a token with no source text. A literal newline, tab
+or carriage return in `Raw` is still written as its escape, which line-ending
+conversion would otherwise strip. The LSP measures a string token's width from
+`Raw` as well.
+
+The escapes are `readEscape` in `lexer/lexer.go`, one function for strings and
+chars: `\n \t \r \\ \0`, the literal's own quote, `\xHH` (one byte) and
+`\u{H…}` (UTF-8, no surrogates, at most `U+10FFFF`). A string is built as bytes,
+because `\xe9` is one byte and `string([]rune)` would make it U+00E9. A char is
+one byte (`unsigned char`), so a `\u{…}` past `U+007F` is refused there, and
+codegen writes a control byte or one past `0x7f` as an octal char literal.
+
 ## Blank lines the formatter adds
 
 Besides the blank line before a top-level declaration and after the imports,
@@ -716,6 +739,19 @@ the main program's after every module's: they were first, and `let TOP: int =
 counter.LIMIT + 1` read a constant not yet defined. Modules merge dependencies
 first, so that order puts every global after what it can name.
 
+## An imported module that cannot be read is reported as itself
+
+Pre-registration (`PreRegisterUserStructsErr`) lexes every module a program
+reaches, to tell the main file's parser which types exist, and it used to skip
+a module it could not read or lex. The main file then failed first, on an
+unknown type, and the module's own error was never shown: an import naming a
+missing file read `unknown type 'badlex.Thing'`. It now returns the first such
+error, a missing file at the import that named it, and `frontend` reports it
+before parsing the main file. `PreRegisterUserStructs` keeps the old signature
+for the language server, which checks one file and carries on without the
+module. A parse error inside a module needed nothing: the main file parses
+from the pre-scanned types and `resolveModuleFile` reports it.
+
 ## A folder import is expanded in resolve
 
 `import "dir/*" as "name"` (`resolve/folder.go`) never reaches the parser as
@@ -823,10 +859,13 @@ sentinel, `DEX_RC_IMMORTAL`, and `dex_retain`, `dex_release` and
   sides were allocating calls on known contents. Dropping it costs about 25% on
   a loop that concatenates literals.
 
-A literal holding a NUL byte is not pooled: `strlen` truncates it on the
-allocating path, `sizeof` would not, and that is a different string.
-`poolLiteral` keeps that case allocating. `\0` is not one of the four escapes
-the lexer accepts, but a raw NUL in a source file reaches it.
+A literal holding a NUL byte (`\0`, `\x00`) is pooled like any other, and
+keeps the NUL: `DEX_LIT_DEF` measures with `sizeof`, and the unpooled fallback
+in `litRef` is `dex_string_new(lit, sizeof(lit) - 1)`, never a `strlen`. An
+interpolation's literal parts go through `dex_sb_append_n` for the same reason.
+Every Dex string value reaching the C source goes through `cQuote`
+(`gen_litpool.go`), not Go's `%q`: C's `\x` escape is greedy, so `"\x1fabc"`
+read as one escape, and a byte that is not valid UTF-8 is written in octal.
 
 **A small object is recycled, not returned to malloc.** `dex_obj_alloc` takes
 freed blocks from a bounded free list (`DexPoolLane` in `refcount.c`) before
@@ -1124,6 +1163,33 @@ inner type, or a method on it after narrowing comes out as `len()`.
 `registerContainerReceiver` does that, and every site that binds a name calls
 it: a `let`, a function parameter, a lambda parameter, and a spawn's captures.
 A capturing lambda builds fresh maps, and its `register` calls it too. `examples/narrowedReceivers_test.dx`.
+
+## An element is assigned through a path by binding the path
+
+`self.vals[i] = v`, `o.rows[i].x = v` and `self.counts["k"] = v` are read by
+`pathAssign` in `parse_stmt.go`, after the expression statement is parsed and
+an `=` follows; the shapes starting with a bare name keep their lookahead. The
+path is bound to a `_dex_arr_L_C` local and the element assigned through it, as
+`{ let a = path; a[i] = v }`, and a field of an element is `elementFieldWrite`'s
+copy-out, set, write-back behind that binding. An array and a map are shared
+pointers, so writing through the local writes the field, and nothing
+downstream changed: every ownership rule of an assignment to a named array
+applies as it is. The path is read before the index and the value, Go's order.
+A field of a field, `o.inner.x = v`, is still not an assignment target.
+
+## Spawning a method
+
+`spawn w.run(n)` reached codegen's spawn-call branch, which named every
+qualified call `Module_Name`, so it called a C function `w_run`.
+`spawnReceiver` tells a method from a module function (`Recv`, or a `Module`
+whose first segment is a variable), and `genSpawnMethod` moves the receiver
+and the arguments into the context as `_recv` and `_aN`, evaluated and
+retained at the spawn (`emitRetainMovedArg`, so a minted one is not retained
+twice). The task body is the same call written against those names, through
+`emitSpawnWrapper`, the wrapper a spawn block uses, so a struct's, an
+interface's, a container's and a function-valued field's methods all dispatch
+through the ordinary call path. The receiver is a copy, as a spawn block's
+captured struct is. `examples/spawnMethod_test.dx`.
 
 ## Maps reject what they cannot represent
 

@@ -1,0 +1,47 @@
+// An exhaustive switch over an enum with one payload variant, the shape a type
+// has while it is being grown. Its only arm is emitted as a plain block: as an
+// `if` on the tag, C saw a path off the end of a function whose every arm
+// returns, and warned on every build.
+
+enum Shape {
+    Square(double)
+}
+
+enum Named {
+    Label(string)
+}
+
+struct Calc {
+    scale: double
+
+    fn area(s: Shape): double {
+        switch (s) {
+            case Shape.Square(w): {
+                return w * w * self.scale
+            }
+        }
+    }
+}
+
+fn side(s: Shape): double {
+    switch (s) {
+        case Shape.Square(w): {
+            return w
+        }
+    }
+}
+
+fn label(n: Named): string {
+    switch (n) {
+        case Named.Label(text): {
+            return "label " + text
+        }
+    }
+}
+
+fn main(): void {
+    let c: Calc = Calc { scale: 2.0 }
+    assert(c.area(Shape.Square(3.0)) == 18.0)
+    assert(side(Shape.Square(1.5)) == 1.5)
+    assert(label(Named.Label("x")) == "label x")
+}

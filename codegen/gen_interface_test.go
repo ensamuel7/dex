@@ -106,3 +106,50 @@ func TestEnumSwitchWithDefaultKeepsChain(t *testing.T) {
 	}`)
 	assertContains(t, out, "_switch_tag_0->tag == Dex_Expr_Lit")
 }
+
+// The only arm of an exhaustive switch over a one-variant enum is a plain
+// block. Emitted as an `if` on the tag it left C a path off the end of a
+// function whose every arm returns, which warned on every build.
+func TestOneVariantSwitchIsABlock(t *testing.T) {
+	out := generate(t, `
+	enum Shape {
+		Square(double)
+	}
+	fn area(s: Shape): double {
+		switch (s) {
+			case Shape.Square(w): { return w * w }
+		}
+	}
+	fn main(): void {
+		let a: double = area(Shape.Square(2.0))
+	}`)
+	assertNotContains(t, out, "_switch_tag_0->tag ==")
+	assertContains(t, out, "_switch_tag_0->u.v_Square.f0")
+}
+
+// A spawned method call runs the method on a copy of the receiver moved into
+// the task, rather than calling a C function named after the variable.
+func TestSpawnedMethodMovesItsReceiver(t *testing.T) {
+	out := generate(t, `
+	struct Worker {
+		name: string
+		fn label(n: int): string { return self.name }
+		fn ping(): void { let n = self.name.len() }
+	}
+	struct Team {
+		lead: Worker
+	}
+	fn main(): void {
+		let w = Worker { name: "w" }
+		let t = Team { lead: w }
+		let ch = spawn w.label(2)
+		let a: string = receive(ch)
+		let ch2 = spawn t.lead.label(1)
+		let b: string = receive(ch2)
+		spawn w.ping()
+	}`)
+	assertNotContains(t, out, "w_label(")
+	assertNotContains(t, out, "w_ping(")
+	assertContains(t, out, "_recv")
+	assertContains(t, out, "_a0")
+}

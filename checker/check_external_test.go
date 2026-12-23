@@ -1,6 +1,9 @@
 package checker
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestExternalScalarsPass(t *testing.T) {
 	mustCheck(t, `external module cmath {
@@ -377,5 +380,34 @@ func TestExternalSizedByRefused(t *testing.T) {
 		{`fn f(s: string): string sized by s`, "needs a &long or &int parameter"},
 	} {
 		mustFail(t, "external module m {\n    include \"<stdlib.h>\"\n    "+c.decl+"\n}\n\nfn main(): void {}\n", c.want)
+	}
+}
+
+// A handle type is named as it is written in a diagnostic. It rendered as
+// "unknown", so assigning a File? where a File goes read "expected unknown, got
+// unknown?".
+func TestHandleTypesAreNamedInDiagnostics(t *testing.T) {
+	const decl = `external module c {
+	include "<stdio.h>"
+	type File closed by "fclose"
+	fn open(path: string, mode: string): File? = "fopen"
+}
+struct Holder {
+	f: File
+}
+fn take(f: File): int { return 0 }
+`
+	tests := []struct{ name, body, want string }{
+		{"field", `fn make(): Holder { return Holder { f: c.open("/dev/null", "r") } }`, "expected c.File, got c.File?"},
+		{"argument", `fn use(): int { return take(c.open("/dev/null", "r")) }`, "c.File"},
+		{"return", `fn get(): File { return c.open("/dev/null", "r") }`, "c.File"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkSource(t, decl+tt.body+"\nfn main(): void {}")
+			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "unknown") {
+				t.Fatalf("want an error naming %q and no 'unknown', got %v", tt.want, err)
+			}
+		})
 	}
 }

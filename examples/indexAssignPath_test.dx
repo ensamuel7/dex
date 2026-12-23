@@ -1,0 +1,102 @@
+// An element assigned through a path: `self.vals[i] = v`, `o.rows[i].x = v`.
+// Only `name[i] = v` and `name[i].x = v` parsed, so a method wrote its own
+// field's elements through a local alias. The path is bound once and the
+// element assigned through it, so the ownership of what is stored and replaced
+// is exactly that of an assignment to a named array.
+
+struct Cell {
+    x: int
+    label: string
+}
+
+struct Grid {
+    vals: int[]
+    names: string[]
+    cells: Cell[]
+    counts: map[string, int]
+
+    fn put(i: int, v: int): void {
+        self.vals[i] = v
+    }
+
+    fn rename(i: int, name: string): void {
+        self.names[i] = name
+    }
+
+    fn move(i: int, x: int): void {
+        self.cells[i].x = x
+    }
+
+    fn relabel(i: int, label: string): void {
+        self.cells[i].label = label
+    }
+
+    fn count(key: string): void {
+        self.counts[key] = self.counts[key] + 1
+    }
+}
+
+struct Holder {
+    grid: Grid
+}
+
+let calls: int = 0
+
+fn next(i: int): int {
+    calls = calls + 1
+    return i
+}
+
+fn grid(): Grid {
+    let counts: map[string, int] = {}
+    return Grid {
+        vals: [0, 0, 0],
+        names: ["a", "b"],
+        cells: [Cell { x: 0, label: "c0" }, Cell { x: 0, label: "c1" }],
+        counts: counts
+    }
+}
+
+fn main(): void {
+    let g: Grid = grid()
+
+    // Through self, in methods.
+    g.put(1, 9)
+    assert(g.vals[1] == 9)
+    g.rename(0, "z" + "z")
+    assert(g.names[0] == "zz")
+    g.move(1, 7)
+    assert(g.cells[1].x == 7)
+    g.relabel(0, "first")
+    assert(g.cells[0].label == "first")
+    g.count("k")
+    g.count("k")
+    assert(g.counts["k"] == 2)
+
+    // Through a local's field, and a field of a field.
+    g.vals[2] = 5
+    assert(g.vals[2] == 5)
+    let h: Holder = Holder { grid: g }
+    h.grid.vals[0] = 4
+    assert(h.grid.vals[0] == 4)
+    assert(g.vals[0] == 4)
+    h.grid.cells[0].x = 3
+    assert(h.grid.cells[0].x == 3)
+
+    // A string element: the old one is released, a borrowed new one retained.
+    let kept: string = "kept" + "!"
+    g.names[1] = kept
+    g.names[1] = kept
+    assert(g.names[1] == "kept!")
+    assert(kept == "kept!")
+
+    // The index is evaluated once.
+    calls = 0
+    g.vals[next(1)] = 8
+    assert(calls == 1)
+    assert(g.vals[1] == 8)
+    calls = 0
+    g.cells[next(1)].label = "once"
+    assert(calls == 1)
+    assert(g.cells[1].label == "once")
+}

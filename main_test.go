@@ -98,9 +98,9 @@ func TestAModulesPrivateGenericIsRefusedOutsideIt(t *testing.T) {
 func TestAGenericStructInstantiatedFromTwoModulesIsDefinedOnce(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
-		"lib/box.dx": "struct Box<T> {\n    item: T\n    names: string[]\n\n    fn get(): T {\n        return item\n    }\n}\n\nfn wrap<T>(item: T): Box<T> {\n    let none: string[] = []\n    return Box<T> { item: item, names: none }\n}\n",
+		"lib/box.dx":    "struct Box<T> {\n    item: T\n    names: string[]\n\n    fn get(): T {\n        return item\n    }\n}\n\nfn wrap<T>(item: T): Box<T> {\n    let none: string[] = []\n    return Box<T> { item: item, names: none }\n}\n",
 		"model/user.dx": "import \"../lib/box\"\n\nstruct User {\n    name: string\n}\n\nfn boxed(): box.Box<User> {\n    return box.wrap(User { name: \"Ada\" })\n}\n",
-		"main.dx": "import \"model/user\"\n\nfn main(): void {\n    assert(user.boxed().get().name == \"Ada\")\n}\n",
+		"main.dx":       "import \"model/user\"\n\nfn main(): void {\n    assert(user.boxed().get().name == \"Ada\")\n}\n",
 	}
 	for name, body := range files {
 		path := filepath.Join(dir, name)
@@ -188,5 +188,40 @@ func TestGreenSleepersLeaveTheCPUIdle(t *testing.T) {
 	}
 	if cpu := cmd.ProcessState.UserTime() + cmd.ProcessState.SystemTime(); cpu > 300*time.Millisecond {
 		t.Errorf("two tasks asleep for a second used %v of CPU", cpu)
+	}
+}
+
+// An imported module the build cannot read is reported as itself. Pre-scanning
+// such a module skipped it silently, so it declared no types and the importer
+// failed first, on an unknown type, with the module's own error never shown.
+func TestAnImportedModulesOwnErrorIsReported(t *testing.T) {
+	const mainSrc = "import \"lib/%s\"\n\nfn main(): void {\n    let t: %s.Thing = %s.Thing { name: \"x\" }\n}\n"
+	tests := []struct {
+		name, module, body, want string
+	}{
+		{"lex error", "badlex", "struct Thing {\n    name: string\n}\n\nfn sep(): string {\n    return \"\\q\"\n}\n", "badlex.dx:6:"},
+		{"parse error", "badparse", "struct Thing {\n    name: string\n}\n\nfn broken(): int {\n    return (1 +\n}\n", "badparse.dx:7:"},
+		{"missing file", "missing", "", "main.dx:1:1: cannot open user module"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(dir, "lib"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if tt.body != "" {
+				if err := os.WriteFile(filepath.Join(dir, "lib", tt.module+".dx"), []byte(tt.body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			src := strings.ReplaceAll(mainSrc, "%s", tt.module)
+			if err := os.WriteFile(filepath.Join(dir, "main.dx"), []byte(src), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			_, err := frontend(filepath.Join(dir, "main.dx"))
+			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), "unknown type") {
+				t.Fatalf("want an error containing %q, got %v", tt.want, err)
+			}
+		})
 	}
 }

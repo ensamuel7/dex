@@ -125,7 +125,13 @@ func (s *Server) hoverAt(uri string, text string, pos Position) string {
 	case token.TokenIdent:
 		return s.hoverIdent(uri, text, tokens, tok)
 	case token.TokenString:
-		return fmt.Sprintf("**string literal**\n\n`\"%s\"`", tok.Value)
+		// As written, so an escape reads as itself rather than as the
+		// control byte it decodes to.
+		text := tok.Raw
+		if text == "" {
+			text = tok.Value
+		}
+		return fmt.Sprintf("**string literal**\n\n`\"%s\"`", text)
 	case token.TokenInt:
 		return fmt.Sprintf("**integer literal** `int`\n\n`%s`", tok.Value)
 	case token.TokenFloat:

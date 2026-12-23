@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/ensamuel7/dex/token"
 )
@@ -285,26 +286,23 @@ func (l *Lexer) Tokenize() ([]token.Token, error) {
 				return nil, fmt.Errorf("%s%d:%d: unterminated char literal", l.errPrefix(), startLine, startCol)
 			}
 			var charVal rune
+			rawStart := l.pos
 			if l.source[l.pos] == '\\' {
 				l.advance() // consume backslash
 				if l.pos >= len(l.source) {
 					return nil, fmt.Errorf("%s%d:%d: unterminated char literal", l.errPrefix(), startLine, startCol)
 				}
-				switch l.source[l.pos] {
-				case '\'':
-					charVal = '\''
-				case '\\':
-					charVal = '\\'
-				case 'n':
-					charVal = '\n'
-				case 't':
-					charVal = '\t'
-				case 'r':
-					charVal = '\r'
-				default:
-					return nil, fmt.Errorf("%s%d:%d: unknown escape sequence '\\%c' in char literal", l.errPrefix(), l.line, l.col, l.source[l.pos])
+				escLine, escCol := l.line, l.col
+				b, err := l.readEscape('\'', " in char literal")
+				if err != nil {
+					return nil, err
 				}
-				l.advance()
+				// A char is one byte, so a code point must fit in one.
+				if len(b) != 1 {
+					r, _ := utf8.DecodeRune(b)
+					return nil, fmt.Errorf("%s%d:%d: a char is one byte, and U+%04X takes %d in UTF-8; write it in a string", l.errPrefix(), escLine, escCol, r, len(b))
+				}
+				charVal = rune(b[0])
 			} else {
 				charVal = l.source[l.pos]
 				l.advance()
@@ -312,8 +310,9 @@ func (l *Lexer) Tokenize() ([]token.Token, error) {
 			if l.pos >= len(l.source) || l.source[l.pos] != '\'' {
 				return nil, fmt.Errorf("%s%d:%d: unterminated char literal", l.errPrefix(), startLine, startCol)
 			}
+			raw := string(l.source[rawStart:l.pos])
 			l.advance() // consume closing quote
-			tokens = append(tokens, token.Token{Kind: token.TokenChar, Value: string(charVal), File: l.file, Line: startLine, Col: startCol})
+			tokens = append(tokens, token.Token{Kind: token.TokenChar, Value: string(charVal), File: l.file, Line: startLine, Col: startCol, Raw: raw})
 			continue
 		}
 
@@ -422,20 +421,24 @@ func (l *Lexer) advance() {
 // If no interpolation, it emits a plain TokenString.
 func (l *Lexer) scanStringLiteral(startLine, startCol int) ([]token.Token, error) {
 	var tokens []token.Token
-	var str []rune
+	// Bytes, not runes: \xHH is one byte, which need not be a whole UTF-8
+	// sequence, and string([]rune) would encode 0x80 as U+0080.
+	var str []byte
 	hasInterp := false
 	isFirst := true
+	rawStart := l.pos
 
 	for l.pos < len(l.source) && l.source[l.pos] != '"' {
 		// Check for ${
 		if l.source[l.pos] == '$' && l.pos+1 < len(l.source) && l.source[l.pos+1] == '{' {
 			hasInterp = true
 			// Emit the text accumulated so far
+			raw := string(l.source[rawStart:l.pos])
 			if isFirst {
-				tokens = append(tokens, token.Token{Kind: token.TokenInterpStringStart, Value: string(str), File: l.file, Line: startLine, Col: startCol})
+				tokens = append(tokens, token.Token{Kind: token.TokenInterpStringStart, Value: string(str), File: l.file, Line: startLine, Col: startCol, Raw: raw})
 				isFirst = false
 			} else {
-				tokens = append(tokens, token.Token{Kind: token.TokenInterpStringMid, Value: string(str), File: l.file, Line: startLine, Col: startCol})
+				tokens = append(tokens, token.Token{Kind: token.TokenInterpStringMid, Value: string(str), File: l.file, Line: startLine, Col: startCol, Raw: raw})
 			}
 			str = nil
 			l.advance() // consume '$'
@@ -509,29 +512,20 @@ func (l *Lexer) scanStringLiteral(startLine, startCol int) ([]token.Token, error
 					}
 				}
 			}
+			rawStart = l.pos
 			continue
 		}
 
 		// Handle escape sequences
 		if l.source[l.pos] == '\\' && l.pos+1 < len(l.source) {
 			l.advance()
-			switch l.source[l.pos] {
-			case '"':
-				str = append(str, '"')
-			case '\\':
-				str = append(str, '\\')
-			case 'n':
-				str = append(str, '\n')
-			case 't':
-				str = append(str, '\t')
-			case 'r':
-				str = append(str, '\r')
-			default:
-				return nil, fmt.Errorf("%s%d:%d: unknown escape sequence '\\%c'", l.errPrefix(), l.line, l.col, l.source[l.pos])
+			b, err := l.readEscape('"', "")
+			if err != nil {
+				return nil, err
 			}
-			l.advance()
+			str = append(str, b...)
 		} else {
-			str = append(str, l.source[l.pos])
+			str = utf8.AppendRune(str, l.source[l.pos])
 			l.advance()
 		}
 	}
@@ -539,17 +533,93 @@ func (l *Lexer) scanStringLiteral(startLine, startCol int) ([]token.Token, error
 	if l.pos >= len(l.source) {
 		return nil, fmt.Errorf("%s%d:%d: unterminated string literal", l.errPrefix(), startLine, startCol)
 	}
+	raw := string(l.source[rawStart:l.pos])
 	l.advance() // consume closing quote
 
 	if hasInterp {
 		// Emit final text segment
-		tokens = append(tokens, token.Token{Kind: token.TokenInterpStringEnd, Value: string(str), File: l.file, Line: startLine, Col: startCol})
+		tokens = append(tokens, token.Token{Kind: token.TokenInterpStringEnd, Value: string(str), File: l.file, Line: startLine, Col: startCol, Raw: raw})
 	} else {
 		// No interpolation: emit plain string token
-		tokens = append(tokens, token.Token{Kind: token.TokenString, Value: string(str), File: l.file, Line: startLine, Col: startCol})
+		tokens = append(tokens, token.Token{Kind: token.TokenString, Value: string(str), File: l.file, Line: startLine, Col: startCol, Raw: raw})
 	}
 
 	return tokens, nil
+}
+
+// readEscape decodes an escape whose backslash has been consumed, from the
+// character after it, and leaves the cursor past it. quote is the literal's
+// own delimiter, the one other character that may be escaped; where names the
+// literal in a diagnostic.
+//
+//	\n \t \r \\ \0   the usual
+//	\xHH            one byte, exactly two hex digits
+//	\u{H...}        a code point, one to six hex digits, written as UTF-8
+func (l *Lexer) readEscape(quote rune, where string) ([]byte, error) {
+	line, col := l.line, l.col
+	c := l.source[l.pos]
+	l.advance()
+	switch c {
+	case quote:
+		return []byte(string(quote)), nil
+	case '\\':
+		return []byte{'\\'}, nil
+	case 'n':
+		return []byte{'\n'}, nil
+	case 't':
+		return []byte{'\t'}, nil
+	case 'r':
+		return []byte{'\r'}, nil
+	case '0':
+		return []byte{0}, nil
+	case 'x':
+		if l.pos+1 >= len(l.source) || hexDigit(l.source[l.pos]) < 0 || hexDigit(l.source[l.pos+1]) < 0 {
+			return nil, fmt.Errorf("%s%d:%d: \\x takes exactly two hex digits, as in \\x1f", l.errPrefix(), line, col)
+		}
+		b := byte(hexDigit(l.source[l.pos])<<4 | hexDigit(l.source[l.pos+1]))
+		l.advance()
+		l.advance()
+		return []byte{b}, nil
+	case 'u':
+		if l.pos >= len(l.source) || l.source[l.pos] != '{' {
+			return nil, fmt.Errorf("%s%d:%d: \\u takes a code point in braces, as in \\u{1f600}", l.errPrefix(), line, col)
+		}
+		l.advance() // consume '{'
+		v, digits := 0, 0
+		for l.pos < len(l.source) && l.source[l.pos] != '}' {
+			d := hexDigit(l.source[l.pos])
+			if d < 0 || digits == 6 {
+				return nil, fmt.Errorf("%s%d:%d: \\u{...} takes one to six hex digits", l.errPrefix(), line, col)
+			}
+			v = v<<4 | d
+			digits++
+			l.advance()
+		}
+		if l.pos >= len(l.source) || digits == 0 {
+			return nil, fmt.Errorf("%s%d:%d: \\u{...} takes one to six hex digits", l.errPrefix(), line, col)
+		}
+		l.advance() // consume '}'
+		if v >= 0xD800 && v <= 0xDFFF {
+			return nil, fmt.Errorf("%s%d:%d: \\u{%x} is a UTF-16 surrogate, not a character", l.errPrefix(), line, col, v)
+		}
+		if v > 0x10FFFF {
+			return nil, fmt.Errorf("%s%d:%d: \\u{%x} is past U+10FFFF, the last code point", l.errPrefix(), line, col, v)
+		}
+		return utf8.AppendRune(nil, rune(v)), nil
+	}
+	return nil, fmt.Errorf("%s%d:%d: unknown escape sequence '\\%c'%s", l.errPrefix(), line, col, c, where)
+}
+
+func hexDigit(r rune) int {
+	switch {
+	case r >= '0' && r <= '9':
+		return int(r - '0')
+	case r >= 'a' && r <= 'f':
+		return int(r-'a') + 10
+	case r >= 'A' && r <= 'F':
+		return int(r-'A') + 10
+	}
+	return -1
 }
 
 // skipWhitespaceAndComments consumes the run of whitespace and line comments at

@@ -1271,6 +1271,28 @@ for (let i: int = 0; i < users.len(); i++) {
 It is the copy-out, set and write-back `let u = users[i]; u.posts = x; users[i] = u`,
 with the index read once.
 
+The array, or a map, can be reached through a path:
+
+```dex
+struct Grid {
+    vals: int[]
+    counts: map[string, int]
+
+    fn put(i: int, v: int): void {
+        self.vals[i] = v
+    }
+}
+
+grid.vals[2] = 5
+grid.counts["seen"] = 1
+holder.grid.cells[i].x = 3
+```
+
+The path is read once, before the index and the value, so a value whose
+computation replaces the field still writes into the array the path named.
+Assigning to a field of a field, `o.inner.x = v`, is not supported yet: assign
+the whole field, or copy it to a local and write it back.
+
 ### Slicing
 
 Use `arr[start:end]` to create a new array from a sub-range. Start is inclusive, end is exclusive. Either bound can be omitted: `arr[:end]` starts from 0, `arr[start:]` goes to the end.
@@ -2478,6 +2500,18 @@ fn compute(n: int): int {
 
 let task = spawn compute(21)
 let val = receive(task)  // 42
+```
+
+**Method call form:** `spawn worker.run(n)` runs a method, of a struct, an
+interface or a container, on another thread. The receiver and the arguments are
+evaluated where the spawn is written, as a function's arguments are, and the
+task holds a copy of the receiver, as a spawn block does of a struct it
+captures: a method that changes `self` changes the task's copy.
+
+```dex
+let w: Worker = Worker { name: "w" }
+let task = spawn w.label(2)
+let label = receive(task)
 ```
 
 **Fire-and-forget:**
@@ -5189,6 +5223,23 @@ let b: string = str.fromBool(true)    // "true"
 | `\r`     | Carriage return (for CRLF line endings: `"\r\n"`) |
 | `\\`     | Backslash      |
 | `\"`     | Double quote   |
+| `\0`     | NUL byte       |
+| `\xHH`   | One byte, exactly two hex digits: `"\x1f"`, `"\x1b[0m"` |
+| `\u{H…}` | A code point, one to six hex digits, written as UTF-8: `"\u{e9}"` is `é`, two bytes |
+
+`\u{…}` refuses a UTF-16 surrogate (`U+D800`–`U+DFFF`) and anything past
+`U+10FFFF`. `\xHH` is one byte whether or not it is valid UTF-8 on its own:
+`"\xe9".len()` is 1 where `"\u{e9}".len()` is 2.
+
+A char literal takes the same escapes, with `\'` in place of `\"`. A char is one
+byte, so `'\x1f'`, `'\0'` and `'\u{41}'` are chars and `'\u{e9}'` is an error:
+`é` takes two bytes, and belongs in a string.
+
+A string carries its length, so a NUL inside one is a byte like any other:
+`"a\0b".len()` is 3. Passed to C as a `string` parameter it arrives as a
+`char*`, and C stops reading at the NUL.
+
+`dex format` keeps an escape as it was written: `"\u{e9}"` stays `"\u{e9}"`.
 
 A [raw string](#raw-strings) has none: its backslashes are backslashes.
 

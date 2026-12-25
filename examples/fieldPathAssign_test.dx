@@ -1,0 +1,76 @@
+import "str"
+
+struct Leaf {
+    n: int
+    tag: string
+}
+
+struct Inner {
+    x: int
+    label: string
+    leaf: Leaf
+    names: string[]
+}
+
+struct Outer {
+    inner: Inner
+
+    fn set(x: int): void {
+        self.inner.x = x
+        self.inner.leaf.tag = "m" + str.fromInt(x)
+    }
+}
+
+let calls: int = 0
+
+fn made(s: string): string {
+    calls = calls + 1
+    return s + "!"
+}
+
+fn bump(o: &Outer): void {
+    o.inner.x = o.inner.x + 1
+    o.inner.label = made("r")
+}
+
+fn fresh(): Outer {
+    return Outer { inner: Inner { x: 1, label: "a", leaf: Leaf { n: 0, tag: "t" }, names: ["p"] } }
+}
+
+fn main(): void {
+    let o: Outer = fresh()
+    o.inner.x = 5
+    assert(o.inner.x == 5)
+    o.inner.label = "b" + "c"
+    assert(o.inner.label == "bc")
+    let kept: string = "k" + "!"
+    o.inner.label = kept
+    o.inner.label = kept
+    assert(kept == "k!")
+    o.inner.leaf.n = 3
+    o.inner.leaf.tag = made("deep")
+    assert(o.inner.leaf.n == 3)
+    assert(o.inner.leaf.tag == "deep!")
+    assert(calls == 1)
+    o.inner.names = ["q", "r"]
+    assert(o.inner.names.len() == 2)
+    o.set(9)
+    assert(o.inner.x == 9)
+    assert(o.inner.leaf.tag == "m9")
+    bump(o)
+    assert(o.inner.x == 10)
+    assert(o.inner.label == "r!")
+
+    let copy: Outer = o
+    copy.inner.x = 1
+    assert(o.inner.x == 10)
+
+    try {
+        let t: Outer = fresh()
+        t.inner.label = made("in try")
+        t.inner.leaf.tag = "x" + "y"
+        throw Exception("boom")
+    } catch (e: Exception) {
+        assert(e.message == "boom")
+    }
+}

@@ -1165,18 +1165,33 @@ inner type, or a method on it after narrowing comes out as `len()`.
 it: a `let`, a function parameter, a lambda parameter, and a spawn's captures.
 A capturing lambda builds fresh maps, and its `register` calls it too. `examples/narrowedReceivers_test.dx`.
 
-## An element is assigned through a path by binding the path
+## An element is assigned through a path
 
-`self.vals[i] = v`, `o.rows[i].x = v` and `self.counts["k"] = v` are read by
-`pathAssign` in `parse_stmt.go`, after the expression statement is parsed and
-an `=` follows; the shapes starting with a bare name keep their lookahead. The
-path is bound to a `_dex_arr_L_C` local and the element assigned through it, as
-`{ let a = path; a[i] = v }`, and a field of an element is `elementFieldWrite`'s
-copy-out, set, write-back behind that binding. An array and a map are shared
-pointers, so writing through the local writes the field, and nothing
-downstream changed: every ownership rule of an assignment to a named array
-applies as it is. The path is read before the index and the value, Go's order.
-A field of a field, `o.inner.x = v`, is still not an assignment target.
+`self.vals[i] = v`, `o.rows[i].x = v`, `self.counts["k"] = v` and
+`o.inner.x = v` are read by `pathAssign` in `parse_stmt.go`, after the
+expression statement is parsed and an `=` follows; the shapes starting with a
+bare name keep their lookahead.
+
+When the statement runs no code (`runsNoCode`: none of its tokens is a `(` or
+`spawn`, which every call, lambda and spawn needs, interpolations included) and
+the path is names and fields only (`isFieldPath`), the path goes straight into
+the `IndexAssignStmt` or `FieldAssignStmt`, since nothing can replace a field
+before the write. Otherwise an element assignment binds the path to a
+`_dex_arr_L_C` local first, `{ let a = path; a[i] = v }`. An array and a map
+are shared pointers, so writing through the local writes the field, and the
+path is read before the index and the value, Go's order: a value that replaces
+the field still writes into the array the path named. That binding is a retain
+and a release, which doubled the cost of a loop of writes
+(`self.vals[k] = k`, 317 ms to 157 for 200M without it). A field of a field
+binds the value instead, `{ let t = v; o.inner.x = t }`, so the write goes
+through the path as it stands after the call. A field of an element is
+`elementFieldWrite`'s copy-out, set and write-back, on the path or on the
+binding.
+
+The checker refuses a field assignment whose object is an optional struct or an
+interface, which is what keeps a path to by-value struct fields only: those
+steps are boxes the write could reach through a stale pointer.
+`examples/indexAssignPath_test.dx`, `examples/fieldPathAssign_test.dx`.
 
 ## Spawning a method
 

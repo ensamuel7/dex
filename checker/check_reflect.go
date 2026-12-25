@@ -291,4 +291,3 @@ func (c *Checker) checkDbFillCall(e *ast.CallExpr) (ast.Type, error) {
 	e.ResolvedKey = key
 	return ast.TypeVoid, nil
 }
-

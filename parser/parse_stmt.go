@@ -869,19 +869,20 @@ func (p *Parser) parseExprStmt() (ast.Stmt, error) {
 	}
 
 	pos := p.nodePos()
+	start := p.pos
 	expr, err := p.parseExpr(0)
 	if err != nil {
 		return nil, err
 	}
 	if p.check(token.TokenAssign) {
-		if stmt, ok, err := p.pathAssign(pos, expr); ok || err != nil {
+		if stmt, ok, err := p.pathAssign(pos, start, expr); ok || err != nil {
 			return stmt, err
 		}
 	}
 	return &ast.ExprStmt{Pos: pos, Expr: expr}, nil
 }
 
-func (p *Parser) pathAssign(pos ast.Pos, target ast.Expr) (ast.Stmt, bool, error) {
+func (p *Parser) pathAssign(pos ast.Pos, start int, target ast.Expr) (ast.Stmt, bool, error) {
 	switch t := target.(type) {
 	case *ast.IndexExpr:
 		p.advance()
@@ -889,12 +890,30 @@ func (p *Parser) pathAssign(pos ast.Pos, target ast.Expr) (ast.Stmt, bool, error
 		if err != nil {
 			return nil, true, err
 		}
+		if p.runsNoCode(start) && isFieldPath(t.Array) {
+			return &ast.IndexAssignStmt{Pos: pos, Array: t.Array, Index: t.Index, Value: value}, true, nil
+		}
 		arr := fmt.Sprintf("_dex_arr_%d_%d", pos.Line, pos.Col)
 		return &ast.BlockStmt{Pos: pos, Stmts: []ast.Stmt{
 			&ast.LetStmt{Pos: pos, Name: arr, Type: ast.TypeInferred, Value: t.Array},
 			&ast.IndexAssignStmt{Pos: pos, Array: &ast.Ident{Pos: pos, Name: arr}, Index: t.Index, Value: value},
 		}}, true, nil
 	case *ast.FieldAccessExpr:
+		if _, ok := t.Object.(*ast.FieldAccessExpr); ok && isFieldPath(t.Object) {
+			p.advance()
+			value, err := p.parseExpr(0)
+			if err != nil {
+				return nil, true, err
+			}
+			if p.runsNoCode(start) {
+				return &ast.FieldAssignStmt{Pos: pos, Object: t.Object, Field: t.Field, Value: value}, true, nil
+			}
+			val := fmt.Sprintf("_dex_val_%d_%d", pos.Line, pos.Col)
+			return &ast.BlockStmt{Pos: pos, Stmts: []ast.Stmt{
+				&ast.LetStmt{Pos: pos, Name: val, Type: ast.TypeInferred, Value: value},
+				&ast.FieldAssignStmt{Pos: pos, Object: t.Object, Field: t.Field, Value: &ast.Ident{Pos: pos, Name: val}},
+			}}, true, nil
+		}
 		idx, ok := t.Object.(*ast.IndexExpr)
 		if !ok {
 			return nil, false, nil
@@ -904,13 +923,35 @@ func (p *Parser) pathAssign(pos ast.Pos, target ast.Expr) (ast.Stmt, bool, error
 		if err != nil {
 			return nil, true, err
 		}
+		if p.runsNoCode(start) && isFieldPath(idx.Array) {
+			return p.elementFieldWrite(pos, idx.Array, idx.Index, t.Field, value), true, nil
+		}
 		arr := fmt.Sprintf("_dex_arr_%d_%d", pos.Line, pos.Col)
-		inner := p.elementFieldWrite(pos, arr, idx.Index, t.Field, value)
+		inner := p.elementFieldWrite(pos, &ast.Ident{Pos: pos, Name: arr}, idx.Index, t.Field, value)
 		return &ast.BlockStmt{Pos: pos, Stmts: append([]ast.Stmt{
 			&ast.LetStmt{Pos: pos, Name: arr, Type: ast.TypeInferred, Value: idx.Array},
 		}, inner.Stmts...)}, true, nil
 	}
 	return nil, false, nil
+}
+
+func (p *Parser) runsNoCode(start int) bool {
+	for _, tok := range p.tokens[start:p.pos] {
+		if tok.Kind == token.TokenLParen || tok.Kind == token.TokenSpawn {
+			return false
+		}
+	}
+	return true
+}
+
+func isFieldPath(e ast.Expr) bool {
+	switch e := e.(type) {
+	case *ast.Ident:
+		return true
+	case *ast.FieldAccessExpr:
+		return isFieldPath(e.Object)
+	}
+	return false
 }
 
 func (p *Parser) parseDeferStmt() (ast.Stmt, error) {
@@ -1029,13 +1070,12 @@ func (p *Parser) elementFieldAssign(pos ast.Pos, name string, index ast.Expr) (a
 		return nil, err
 	}
 
-	return p.elementFieldWrite(pos, name, index, field, value), nil
+	return p.elementFieldWrite(pos, &ast.Ident{Pos: pos, Name: name}, index, field, value), nil
 }
 
-func (p *Parser) elementFieldWrite(pos ast.Pos, name string, index ast.Expr, field string, value ast.Expr) *ast.BlockStmt {
+func (p *Parser) elementFieldWrite(pos ast.Pos, array ast.Expr, index ast.Expr, field string, value ast.Expr) *ast.BlockStmt {
 	at := fmt.Sprintf("_dex_at_%d_%d", pos.Line, pos.Col)
 	elem := fmt.Sprintf("_dex_elem_%d_%d", pos.Line, pos.Col)
-	array := &ast.Ident{Pos: pos, Name: name}
 	return &ast.BlockStmt{Pos: pos, Stmts: []ast.Stmt{
 		&ast.LetStmt{Pos: pos, Name: at, Type: ast.TypeInferred, Value: index},
 		&ast.LetStmt{Pos: pos, Name: elem, Type: ast.TypeInferred, Value: &ast.IndexExpr{Pos: pos, Array: array, Index: &ast.Ident{Pos: pos, Name: at}}},

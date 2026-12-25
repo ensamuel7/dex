@@ -54,8 +54,8 @@ type Parser struct {
 	localAliases map[string]aliasSource
 	aliasCache   map[string]ast.Type
 	aliasBusy    map[string]bool
-	genericFuncs   map[string]*ast.GenericDecl
-	subst          genericSubst
+	genericFuncs map[string]*ast.GenericDecl
+	subst        genericSubst
 	// instantiatedStructs collects the struct definitions built by parse-time
 	// instantiation, so Parse can append them to the program.
 	instantiatedStructs *[]ast.StructDef

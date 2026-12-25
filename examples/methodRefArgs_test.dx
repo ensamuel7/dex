@@ -1,0 +1,47 @@
+struct Acc {
+    total: int
+}
+
+struct Bump {
+    by: int
+
+    fn apply(a: &Acc): void {
+        a.total = a.total + self.by
+    }
+
+    fn twice(a: &Acc): void {
+        self.apply(a)
+        self.apply(a)
+    }
+
+    fn inc(n: &int): void {
+        n = n + self.by
+    }
+
+    fn incTwice(n: &int): void {
+        self.inc(n)
+        self.inc(n)
+    }
+}
+
+interface Applier {
+    fn apply(a: &Acc): void
+}
+
+fn main(): void {
+    let a: Acc = Acc { total: 0 }
+    let b: Bump = Bump { by: 2 }
+    b.apply(a)
+    assert(a.total == 2)
+    b.twice(a)
+    assert(a.total == 6)
+    let i: Applier = b
+    i.apply(a)
+    assert(a.total == 8)
+
+    let n: int = 1
+    b.inc(n)
+    assert(n == 3)
+    b.incTwice(n)
+    assert(n == 7)
+}

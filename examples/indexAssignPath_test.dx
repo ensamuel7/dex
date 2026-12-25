@@ -25,6 +25,11 @@ struct Grid {
         self.cells[i].label = label
     }
 
+    fn replaced(): int {
+        self.vals = [0, 0, 0]
+        return 6
+    }
+
     fn count(key: string): void {
         self.counts[key] = self.counts[key] + 1
     }
@@ -89,4 +94,9 @@ fn main(): void {
     g.cells[next(1)].label = "once"
     assert(calls == 1)
     assert(g.cells[1].label == "once")
+
+    let before: int[] = g.vals
+    g.vals[0] = g.replaced()
+    assert(before[0] == 6)
+    assert(g.vals[0] == 0)
 }

@@ -1290,8 +1290,16 @@ holder.grid.cells[i].x = 3
 
 The path is read once, before the index and the value, so a value whose
 computation replaces the field still writes into the array the path named.
-Assigning to a field of a field, `o.inner.x = v`, is not supported yet: assign
-the whole field, or copy it to a local and write it back.
+A field of a field is assigned the same way, at any depth:
+
+```dex
+holder.grid.origin.x = 3
+self.inner.label = name
+```
+
+Every step has to be a struct held by value. An optional struct or an interface
+on the way is refused, because the write would go into a box the program may
+also hold elsewhere.
 
 ### Slicing
 

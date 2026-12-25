@@ -1184,9 +1184,13 @@ the field still writes into the array the path named. That binding is a retain
 and a release, which doubled the cost of a loop of writes
 (`self.vals[k] = k`, 317 ms to 157 for 200M without it). A field of a field
 binds the value instead, `{ let t = v; o.inner.x = t }`, so the write goes
-through the path as it stands after the call. A field of an element is
-`elementFieldWrite`'s copy-out, set and write-back, on the path or on the
-binding.
+through the path as it stands after the call. A field of an element, at any
+depth (`rows[i].first.leaf.n = v`), is `elementFieldWrite`'s copy-out, set and
+write-back, on the path or on the binding; a bare local is never bound, since
+no call can replace a caller's local. When the statement calls, the value is
+bound after the index and before the copy-out, Go's order: evaluated after it,
+`cells[0].x = touch(cells)` wrote back a copy older than what `touch` stored in
+the element, and lost it. `examples/elementFieldPath_test.dx`.
 
 The checker refuses a field assignment whose object is an optional struct or an
 interface, which is what keeps a path to by-value struct fields only: those

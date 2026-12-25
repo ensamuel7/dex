@@ -771,7 +771,7 @@ func (p *Parser) parseExprStmt() (ast.Stmt, error) {
 			p.advance() // consume ']'
 			if p.check(token.TokenDot) && p.pos+2 < len(p.tokens) &&
 				p.tokens[p.pos+1].Kind == token.TokenIdent && p.tokens[p.pos+2].Kind == token.TokenAssign {
-				return p.elementFieldAssign(pos, name, index)
+				return p.elementFieldAssign(pos, saved, name, index)
 			}
 			if p.check(token.TokenAssign) {
 				p.advance() // consume '='
@@ -914,7 +914,17 @@ func (p *Parser) pathAssign(pos ast.Pos, start int, target ast.Expr) (ast.Stmt, 
 				&ast.FieldAssignStmt{Pos: pos, Object: t.Object, Field: t.Field, Value: &ast.Ident{Pos: pos, Name: val}},
 			}}, true, nil
 		}
-		idx, ok := t.Object.(*ast.IndexExpr)
+		fields := []string{t.Field}
+		root := t.Object
+		for {
+			f, ok := root.(*ast.FieldAccessExpr)
+			if !ok {
+				break
+			}
+			fields = append([]string{f.Field}, fields...)
+			root = f.Object
+		}
+		idx, ok := root.(*ast.IndexExpr)
 		if !ok {
 			return nil, false, nil
 		}
@@ -923,11 +933,12 @@ func (p *Parser) pathAssign(pos ast.Pos, start int, target ast.Expr) (ast.Stmt, 
 		if err != nil {
 			return nil, true, err
 		}
-		if p.runsNoCode(start) && isFieldPath(idx.Array) {
-			return p.elementFieldWrite(pos, idx.Array, idx.Index, t.Field, value), true, nil
+		pure := p.runsNoCode(start)
+		if _, local := idx.Array.(*ast.Ident); local || pure && isFieldPath(idx.Array) {
+			return p.elementFieldWrite(pos, idx.Array, idx.Index, fields, value, !pure), true, nil
 		}
 		arr := fmt.Sprintf("_dex_arr_%d_%d", pos.Line, pos.Col)
-		inner := p.elementFieldWrite(pos, &ast.Ident{Pos: pos, Name: arr}, idx.Index, t.Field, value)
+		inner := p.elementFieldWrite(pos, &ast.Ident{Pos: pos, Name: arr}, idx.Index, fields, value, !pure)
 		return &ast.BlockStmt{Pos: pos, Stmts: append([]ast.Stmt{
 			&ast.LetStmt{Pos: pos, Name: arr, Type: ast.TypeInferred, Value: idx.Array},
 		}, inner.Stmts...)}, true, nil
@@ -1060,7 +1071,7 @@ func (p *Parser) enumPatternFromCtor(ctor *ast.EnumCtorExpr) (*ast.EnumPatternEx
 //
 // The index is read once, into a local of its own, so an index with a side
 // effect, or one the value changes, names the same element on both sides.
-func (p *Parser) elementFieldAssign(pos ast.Pos, name string, index ast.Expr) (ast.Stmt, error) {
+func (p *Parser) elementFieldAssign(pos ast.Pos, start int, name string, index ast.Expr) (ast.Stmt, error) {
 	p.advance() // consume '.'
 	field := p.current().Value
 	p.advance() // consume field name
@@ -1070,18 +1081,27 @@ func (p *Parser) elementFieldAssign(pos ast.Pos, name string, index ast.Expr) (a
 		return nil, err
 	}
 
-	return p.elementFieldWrite(pos, &ast.Ident{Pos: pos, Name: name}, index, field, value), nil
+	return p.elementFieldWrite(pos, &ast.Ident{Pos: pos, Name: name}, index, []string{field}, value, !p.runsNoCode(start)), nil
 }
 
-func (p *Parser) elementFieldWrite(pos ast.Pos, array ast.Expr, index ast.Expr, field string, value ast.Expr) *ast.BlockStmt {
+func (p *Parser) elementFieldWrite(pos ast.Pos, array ast.Expr, index ast.Expr, fields []string, value ast.Expr, bindValue bool) *ast.BlockStmt {
 	at := fmt.Sprintf("_dex_at_%d_%d", pos.Line, pos.Col)
 	elem := fmt.Sprintf("_dex_elem_%d_%d", pos.Line, pos.Col)
-	return &ast.BlockStmt{Pos: pos, Stmts: []ast.Stmt{
-		&ast.LetStmt{Pos: pos, Name: at, Type: ast.TypeInferred, Value: index},
+	stmts := []ast.Stmt{&ast.LetStmt{Pos: pos, Name: at, Type: ast.TypeInferred, Value: index}}
+	if bindValue {
+		val := fmt.Sprintf("_dex_val_%d_%d", pos.Line, pos.Col)
+		stmts = append(stmts, &ast.LetStmt{Pos: pos, Name: val, Type: ast.TypeInferred, Value: value})
+		value = &ast.Ident{Pos: pos, Name: val}
+	}
+	var object ast.Expr = &ast.Ident{Pos: pos, Name: elem}
+	for _, f := range fields[:len(fields)-1] {
+		object = &ast.FieldAccessExpr{Pos: pos, Object: object, Field: f}
+	}
+	return &ast.BlockStmt{Pos: pos, Stmts: append(stmts,
 		&ast.LetStmt{Pos: pos, Name: elem, Type: ast.TypeInferred, Value: &ast.IndexExpr{Pos: pos, Array: array, Index: &ast.Ident{Pos: pos, Name: at}}},
-		&ast.FieldAssignStmt{Pos: pos, Object: &ast.Ident{Pos: pos, Name: elem}, Field: field, Value: value},
+		&ast.FieldAssignStmt{Pos: pos, Object: object, Field: fields[len(fields)-1], Value: value},
 		&ast.IndexAssignStmt{Pos: pos, Array: array, Index: &ast.Ident{Pos: pos, Name: at}, Value: &ast.Ident{Pos: pos, Name: elem}},
-	}}
+	)}
 }
 
 // declaresFunction says whether this file declares a function of that name at

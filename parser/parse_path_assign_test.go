@@ -55,7 +55,10 @@ func TestElementFieldAssignedThroughAPath(t *testing.T) {
 		stmts int
 	}{
 		{`self.cells[i].x = v`, 4},
-		{`o.inner.cells[next()].label = "x"`, 5},
+		{`o.inner.cells[next()].label = "x"`, 6},
+		{`cells[i].leaf.n = v`, 4},
+		{`o.rows[i].first.leaf.n = v`, 4},
+		{`cells[i].leaf.n = f()`, 5},
 	}
 	for _, tt := range tests {
 		block, ok := parseStmt(t, tt.src).(*ast.BlockStmt)
@@ -86,5 +89,21 @@ func TestFieldOfAFieldIsAssigned(t *testing.T) {
 	}
 	if _, ok := block.Stmts[1].(*ast.FieldAssignStmt); !ok {
 		t.Fatalf("want a field assignment second, got %T", block.Stmts[1])
+	}
+}
+
+func TestElementFieldPathSetsTheLastFieldOnTheCopy(t *testing.T) {
+	block := parseStmt(t, `o.rows[i].first.leaf.n = v`).(*ast.BlockStmt)
+	set := block.Stmts[2].(*ast.FieldAssignStmt)
+	leaf, ok := set.Object.(*ast.FieldAccessExpr)
+	if !ok || leaf.Field != "leaf" || set.Field != "n" {
+		t.Fatalf("want elem.first.leaf . n, got %#v . %s", set.Object, set.Field)
+	}
+	first, ok := leaf.Object.(*ast.FieldAccessExpr)
+	if !ok || first.Field != "first" {
+		t.Fatalf("want elem.first under leaf, got %#v", leaf.Object)
+	}
+	if _, ok := first.Object.(*ast.Ident); !ok {
+		t.Fatalf("want the element copy at the root, got %#v", first.Object)
 	}
 }

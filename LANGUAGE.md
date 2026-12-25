@@ -1290,12 +1290,18 @@ holder.grid.cells[i].x = 3
 
 The path is read once, before the index and the value, so a value whose
 computation replaces the field still writes into the array the path named.
-A field of a field is assigned the same way, at any depth:
+A field of a field is assigned the same way, at any depth, and so is a field
+reached through an element:
 
 ```dex
 holder.grid.origin.x = 3
 self.inner.label = name
+cells[i].leaf.n = 4
+grid.rows[r].first.leaf.tag = "x"
 ```
+
+The index is read before the value, and the value before anything is written,
+so a value that changes another field of the same element keeps that change.
 
 Every step has to be a struct held by value. An optional struct or an interface
 on the way is refused, because the write would go into a box the program may

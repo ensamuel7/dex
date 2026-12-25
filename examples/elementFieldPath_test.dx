@@ -1,0 +1,92 @@
+struct Leaf {
+    n: int
+    tag: string
+}
+
+struct Cell {
+    x: int
+    y: int
+    leaf: Leaf
+    marks: int[]
+}
+
+struct Row {
+    cells: Cell[]
+    first: Cell
+}
+
+struct Grid {
+    rows: Row[]
+
+    fn tag(r: int, c: int, t: string): void {
+        self.rows[r].cells[c].leaf.tag = t
+        self.rows[r].first.leaf.tag = t + "!"
+    }
+}
+
+let calls: int = 0
+
+fn touch(cells: Cell[]): int {
+    calls = calls + 1
+    cells[0].y = 7
+    return 3
+}
+
+fn label(s: string): string {
+    calls = calls + 1
+    return s + "?"
+}
+
+fn fail(): string throws {
+    throw Exception("no")
+}
+
+fn cell(): Cell {
+    return Cell { x: 0, y: 0, leaf: Leaf { n: 0, tag: "t" }, marks: [0, 0] }
+}
+
+fn row(): Row {
+    return Row { cells: [cell(), cell()], first: cell() }
+}
+
+fn main(): void {
+    let cells: Cell[] = [cell(), cell()]
+    cells[1].leaf.n = 4
+    assert(cells[1].leaf.n == 4)
+    assert(cells[0].leaf.n == 0)
+    cells[1].leaf.tag = "a" + "b"
+    assert(cells[1].leaf.tag == "ab")
+    let kept: string = "k" + "!"
+    cells[0].leaf.tag = kept
+    cells[0].leaf.tag = kept
+    assert(kept == "k!")
+    assert(cells[0].leaf.tag == "k!")
+
+    let g: Grid = Grid { rows: [row(), row()] }
+    g.rows[1].first.leaf.n = 6
+    assert(g.rows[1].first.leaf.n == 6)
+    assert(g.rows[0].first.leaf.n == 0)
+    g.rows[0].cells[1].leaf.n = 7
+    assert(g.rows[0].cells[1].leaf.n == 7)
+    g.rows[0].cells[1].marks[0] = 8
+    assert(g.rows[0].cells[1].marks[0] == 8)
+    g.tag(1, 0, "m")
+    assert(g.rows[1].cells[0].leaf.tag == "m")
+    assert(g.rows[1].first.leaf.tag == "m!")
+
+    cells[0].x = touch(cells)
+    assert(cells[0].x == 3)
+    assert(cells[0].y == 7)
+    calls = 0
+    g.rows[0].first.leaf.tag = label("q")
+    assert(calls == 1)
+    assert(g.rows[0].first.leaf.tag == "q?")
+
+    try {
+        cells[1].leaf.tag = fail()
+    } catch (e: Exception) {
+        assert(e.message == "no")
+    }
+
+    assert(cells[1].leaf.tag == "ab")
+}

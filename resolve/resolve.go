@@ -98,11 +98,6 @@ func PreRegisterUserStructs(imports []ImportRef, sourceDir string) []ModuleType 
 	return found
 }
 
-// PreRegisterUserStructsErr is PreRegisterUserStructs that also returns the
-// first error lexing a module it reaches. Such a module contributes no types,
-// so the importer would otherwise fail first, on an unknown type, and the
-// module's own error was never shown. The build reports it before parsing the
-// main file; the language server, checking one file, keeps going without it.
 func PreRegisterUserStructsErr(imports []ImportRef, sourceDir string) ([]ModuleType, error) {
 	var found []ModuleType
 	var firstErr error
@@ -330,8 +325,6 @@ func ModuleAliases(imports []ImportRef, sourceDir, file string) (map[string]stri
 	return fileAliases(mod, imports, sourceDir, file, moduleIdentities(mod, imports, sourceDir))
 }
 
-// importedAt is the position of the import that reached filePath, where a
-// file that cannot be read is reported.
 func preRegisterStructsFromFile(mod *Mod, filePath string, ids map[string]string, visited map[string]bool, found *[]ModuleType, firstErr *error, importedAt ast.Pos) {
 	absPath, err := filepath.Abs(filePath)
 	if err != nil || visited[absPath] {

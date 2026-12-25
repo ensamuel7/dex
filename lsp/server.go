@@ -1000,8 +1000,6 @@ func tokenIndexAtPosition(tokens []token.Token, pos Position) int {
 		tokenLen := utf8.RuneCountInString(t.Value)
 		// A string token's Col is its opening quote and its Value has none, so
 		// without the two quotes a click on the last character of an import
-		// path, or on its closing quote, found no token. Its width on screen is
-		// what was written: an escape is longer than the byte it decodes to.
 		if t.Kind == token.TokenString {
 			if t.Raw != "" {
 				tokenLen = utf8.RuneCountInString(t.Raw)

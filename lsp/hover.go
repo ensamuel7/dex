@@ -125,8 +125,6 @@ func (s *Server) hoverAt(uri string, text string, pos Position) string {
 	case token.TokenIdent:
 		return s.hoverIdent(uri, text, tokens, tok)
 	case token.TokenString:
-		// As written, so an escape reads as itself rather than as the
-		// control byte it decodes to.
 		text := tok.Raw
 		if text == "" {
 			text = tok.Value

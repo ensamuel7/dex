@@ -15,7 +15,7 @@ func TestStringEscapes(t *testing.T) {
 		`"\u{10FFFF}"`: "\U0010FFFF",
 		`"\x1b[0m"`:    "\x1b[0m",
 		`"\x1fabc"`:    "\x1fabc",
-		`"\xe9"`:       "\xe9", // one byte, not U+00E9
+		`"\xe9"`:       "\xe9",
 		`"a\0b"`:       "a\x00b",
 		`"\n\t\r\\\""`: "\n\t\r\\\"",
 	}
@@ -85,6 +85,7 @@ func TestRefusedEscapes(t *testing.T) {
 		`"\u{110000}"`:  "past U+10FFFF",
 		`"\q"`:          "unknown escape sequence '\\q'",
 		`'\u{e9}'`:      "a char is one byte, and U+00E9 takes 2",
+		`'é'`:           "a char is one byte, and U+00E9 takes 2",
 		`'\q'`:          "unknown escape sequence '\\q' in char literal",
 	}
 	for src, want := range tests {

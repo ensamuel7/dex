@@ -123,6 +123,9 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 			case coerced[i] && ast.IsInterfaceType(argTypes[i]):
 				g.genInterfaceValue(out, arg, argTypes[i])
 				out.WriteString("; ")
+			case coerced[i] && isNullLit(arg):
+				g.genOptionalArg(out, arg, argTypes[i])
+				out.WriteString("; ")
 			case coerced[i]:
 				g.genOptionalStructOwned(out, arg, argTypes[i])
 				out.WriteString("; ")
@@ -137,9 +140,6 @@ func (g *Generator) genSpawnExpr(out *strings.Builder, e *ast.SpawnExpr) {
 	}
 }
 
-// emitSpawnWrapper writes a spawned body's context struct and the function the
-// pool runs: it reads each capture out of the context, runs the body in a
-// frame of its own, and releases the references the context held.
 func (g *Generator) emitSpawnWrapper(wrapperName, ctxType string, captured []capturedVar, body []ast.Stmt, retType ast.Type) {
 	// Build context struct
 	g.spawnWrappers.WriteString("typedef struct { DexChan* _ch;")
@@ -190,10 +190,6 @@ func (g *Generator) emitSpawnWrapper(wrapperName, ctxType string, captured []cap
 	g.spawnWrappers.WriteString("}\n")
 }
 
-// spawnReceiver is the receiver of a spawned method call, or nil for a call to
-// a function. The checker leaves a method's receiver in Recv, or names it by a
-// dotted path in Module; a module function's call was flattened before codegen
-// and a stdlib module is no variable.
 func (g *Generator) spawnReceiver(call *ast.CallExpr) ast.Expr {
 	if call.Recv != nil {
 		return call.Recv
@@ -212,19 +208,19 @@ func (g *Generator) spawnReceiver(call *ast.CallExpr) ast.Expr {
 	return recv
 }
 
-// genSpawnMethod spawns `recv.m(args)`. The receiver and the arguments are
-// evaluated here, in the spawning thread, and moved into the context, as a
-// function's arguments are; the body is the same call written against them,
-// so every kind of method (a struct's, an interface's, a container's, a
-// function-valued field) dispatches through the ordinary call path. Like a
-// struct a spawn block captures, the receiver is a copy.
 func (g *Generator) genSpawnMethod(out *strings.Builder, wrapperName, ctxType string, call *ast.CallExpr, recv ast.Expr, retType ast.Type) {
 	values := append([]ast.Expr{recv}, call.Args...)
-	captured := []capturedVar{{name: "_recv", typ: g.typeOfExpr(recv)}}
+	recvType := g.typeOfExpr(recv)
+	captured := []capturedVar{{name: "_recv", typ: recvType}}
+	params := g.spawnMethodParams(recvType, call.Name)
 	args := make([]ast.Expr, len(call.Args))
 	for i, arg := range call.Args {
 		name := fmt.Sprintf("_a%d", i)
-		captured = append(captured, capturedVar{name: name, typ: g.typeOfExpr(arg)})
+		typ := g.typeOfExpr(arg)
+		if isNullLit(arg) && i < len(params) {
+			typ = params[i]
+		}
+		captured = append(captured, capturedVar{name: name, typ: typ})
 		args[i] = &ast.Ident{Pos: call.Pos, Name: name}
 	}
 	inner := *call
@@ -244,17 +240,41 @@ func (g *Generator) genSpawnMethod(out *strings.Builder, wrapperName, ctxType st
 	out.WriteString(fmt.Sprintf("({ DexChan* _spawn_ch = dex_chan_new(sizeof(%s), 1, %s); ", retCType, g.chanElemCleanup(retType)))
 	out.WriteString(fmt.Sprintf("%s* _spawn_ctx = (%s*)malloc(sizeof(%s)); ", ctxType, ctxType, ctxType))
 	out.WriteString("_spawn_ctx->_ch = _spawn_ch; dex_retain(_spawn_ch); ")
-	// A borrowed receiver or argument takes its own reference for the
-	// context; a minted one hands over the reference it carries.
 	for i, cv := range captured {
 		target := "_spawn_ctx->" + cv.name
 		out.WriteString(target + " = ")
+		if isNullLit(values[i]) {
+			g.genOptionalArg(out, values[i], cv.typ)
+			out.WriteString("; ")
+			continue
+		}
 		g.genExpr(out, values[i])
 		out.WriteString("; ")
 		g.emitRetainMovedArg(out, target, values[i])
 	}
 	out.WriteString(fmt.Sprintf("dex_spawn_submit(%s, _spawn_ctx); ", wrapperName))
 	out.WriteString("_spawn_ch; })")
+}
+
+func (g *Generator) spawnMethodParams(recvType ast.Type, name string) []ast.Type {
+	if def := ast.GetStructDef(recvType); def != nil {
+		for _, m := range def.Methods {
+			if m.Name == name {
+				types := make([]ast.Type, len(m.Params))
+				for i, p := range m.Params {
+					types[i] = p.Type
+				}
+				return types
+			}
+		}
+		return nil
+	}
+	return g.interfaceMethodParams(recvType, name)
+}
+
+func isNullLit(e ast.Expr) bool {
+	_, ok := e.(*ast.NullLit)
+	return ok
 }
 
 type capturedVar struct {
@@ -400,6 +420,8 @@ func (g *Generator) spawnArgTypes(call *ast.CallExpr) ([]ast.Type, []bool) {
 		if ast.IsInterfaceType(pt) && !ast.IsInterfaceType(types[i]) {
 			types[i], coerced[i] = pt, true
 		} else if ast.IsStructOptionalType(pt) && !ast.IsOptionalType(types[i]) {
+			types[i], coerced[i] = pt, true
+		} else if _, isNull := arg.(*ast.NullLit); isNull && ast.IsOptionalType(pt) {
 			types[i], coerced[i] = pt, true
 		}
 	}

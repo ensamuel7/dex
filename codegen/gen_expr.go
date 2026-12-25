@@ -35,9 +35,6 @@ func (g *Generator) genExpr(out *strings.Builder, expr ast.Expr) {
 			// A raw carriage return inside a C char literal reads as a line end.
 			out.WriteString("'\\r'")
 		default:
-			// A char is a byte. A NUL or another control byte written raw is
-			// a stray byte in the C source, and one past 0x7f would be
-			// written as its UTF-8 sequence, two bytes in one char literal.
 			if e.Value < 0x20 || (e.Value >= 0x7f && e.Value <= 0xff) {
 				out.WriteString(fmt.Sprintf("'\\%03o'", e.Value))
 			} else {

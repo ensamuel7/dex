@@ -68,11 +68,27 @@ func (g *Generator) genInterfaceCall(out *strings.Builder, e *ast.CallExpr) {
 		recv = g.fieldChainC(recv)
 	}
 	out.WriteString(fmt.Sprintf("%s._vtable.%s(%s._data", recv, e.Name, recv))
-	for _, arg := range e.Args {
+	params := g.interfaceMethodParams(g.resolveFieldChainType(e.Module), e.Name)
+	for i, arg := range e.Args {
 		out.WriteString(", ")
+		if i < len(params) {
+			g.genParamArg(out, arg, params[i])
+			continue
+		}
 		g.genBorrowed(out, arg)
 	}
 	out.WriteString(")")
+}
+
+func (g *Generator) interfaceMethodParams(t ast.Type, name string) []ast.Type {
+	if def := ast.GetInterfaceDef(t); def != nil {
+		for _, m := range def.Methods {
+			if m.Name == name {
+				return m.Params
+			}
+		}
+	}
+	return nil
 }
 
 // genArgMaybeInterface writes an argument, coercing a struct to an interface

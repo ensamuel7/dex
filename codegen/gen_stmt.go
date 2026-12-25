@@ -688,8 +688,6 @@ func (g *Generator) genStmtInner(out *strings.Builder, stmt ast.Stmt, indent int
 		for i, sc := range s.Cases {
 			last := i == len(s.Cases)-1
 			if exhaustive && last {
-				// The only arm of a one-variant switch is a plain block: an
-				// `if` on the tag left C a path off the end of the function.
 				if i == 0 {
 					out.WriteString(fmt.Sprintf("%s{\n", prefix))
 				} else {

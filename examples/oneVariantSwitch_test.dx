@@ -1,8 +1,3 @@
-// An exhaustive switch over an enum with one payload variant, the shape a type
-// has while it is being grown. Its only arm is emitted as a plain block: as an
-// `if` on the tag, C saw a path off the end of a function whose every arm
-// returns, and warned on every build.
-
 enum Shape {
     Square(double)
 }

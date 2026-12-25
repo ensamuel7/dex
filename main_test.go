@@ -191,9 +191,6 @@ func TestGreenSleepersLeaveTheCPUIdle(t *testing.T) {
 	}
 }
 
-// An imported module the build cannot read is reported as itself. Pre-scanning
-// such a module skipped it silently, so it declared no types and the importer
-// failed first, on an unknown type, with the module's own error never shown.
 func TestAnImportedModulesOwnErrorIsReported(t *testing.T) {
 	const mainSrc = "import \"lib/%s\"\n\nfn main(): void {\n    let t: %s.Thing = %s.Thing { name: \"x\" }\n}\n"
 	tests := []struct {

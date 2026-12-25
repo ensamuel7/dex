@@ -1,0 +1,75 @@
+interface Counter {
+    fn add(by: int?, label: string?): int
+}
+
+struct P {
+    n: string
+}
+
+struct C {
+    base: int
+
+    fn add(by: int?, label: string?): int {
+        let n: int = self.base
+        if (by != null) {
+            n = n + by
+        }
+
+        if (label != null) {
+            n = n + label.len()
+        }
+
+        return n
+    }
+
+    fn maybe(p: P?): int {
+        if (p == null) {
+            return 0
+        }
+
+        return p.n.len()
+    }
+}
+
+fn opt(s: string?): int {
+    if (s == null) {
+        return 0
+    }
+
+    return 1
+}
+
+fn boxed(p: P?): int {
+    if (p == null) {
+        return 0
+    }
+
+    return 2
+}
+
+fn main(): void {
+    let c: C = C { base: 1 }
+    let p: P = P { n: "abc" }
+    assert(c.add(2, null) == 3)
+    assert(c.add(null, "ab") == 3)
+    assert(c.maybe(P { n: "q" }) == 1)
+    assert(c.maybe(p) == 3)
+    assert(c.maybe(null) == 0)
+
+    let i: Counter = c
+    assert(i.add(4, "x") == 6)
+    assert(i.add(null, null) == 1)
+
+    let t1 = spawn c.add(null, "abc")
+    assert(receive(t1) == 4)
+    let t2 = spawn i.add(5, null)
+    assert(receive(t2) == 6)
+    let t3 = spawn c.maybe(P { n: "qq" })
+    assert(receive(t3) == 2)
+    let t4 = spawn c.maybe(null)
+    assert(receive(t4) == 0)
+    let t5 = spawn opt(null)
+    assert(receive(t5) == 0)
+    let t6 = spawn boxed(P { n: "q" })
+    assert(receive(t6) == 2)
+}

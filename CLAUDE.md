@@ -479,7 +479,8 @@ The escapes are `readEscape` in `lexer/lexer.go`, one function for strings and
 chars: `\n \t \r \\ \0`, the literal's own quote, `\xHH` (one byte) and
 `\u{H…}` (UTF-8, no surrogates, at most `U+10FFFF`). A string is built as bytes,
 because `\xe9` is one byte and `string([]rune)` would make it U+00E9. A char is
-one byte (`unsigned char`), so a `\u{…}` past `U+007F` is refused there, and
+one byte (`unsigned char`), so a `\u{…}` past `U+007F` is refused there, as
+is a raw character past it (`'é'` was the byte `0xE9`), and
 codegen writes a control byte or one past `0x7f` as an octal char literal.
 
 ## Blank lines the formatter adds
@@ -1190,6 +1191,14 @@ twice). The task body is the same call written against those names, through
 interface's, a container's and a function-valued field's methods all dispatch
 through the ordinary call path. The receiver is a copy, as a spawn block's
 captured struct is. `examples/spawnMethod_test.dx`.
+
+An argument is captured at its own type, except a `null`, which has none and is
+captured at the parameter's (`spawnMethodParams`; `spawnArgTypes` does the same
+for a function). The call in the task coerces it through `genParamArg`, which a
+free function, a struct method and an interface method now share: the method
+paths handled only an interface parameter, so `w.maybe(P { ... })` for `p: P?`
+passed a struct where C wanted a box, spawned or not.
+`examples/methodOptionalArgs_test.dx`.
 
 ## Maps reject what they cannot represent
 

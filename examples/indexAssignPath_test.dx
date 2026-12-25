@@ -1,9 +1,3 @@
-// An element assigned through a path: `self.vals[i] = v`, `o.rows[i].x = v`.
-// Only `name[i] = v` and `name[i].x = v` parsed, so a method wrote its own
-// field's elements through a local alias. The path is bound once and the
-// element assigned through it, so the ownership of what is stored and replaced
-// is exactly that of an assignment to a named array.
-
 struct Cell {
     x: int
     label: string
@@ -60,7 +54,6 @@ fn grid(): Grid {
 fn main(): void {
     let g: Grid = grid()
 
-    // Through self, in methods.
     g.put(1, 9)
     assert(g.vals[1] == 9)
     g.rename(0, "z" + "z")
@@ -73,7 +66,6 @@ fn main(): void {
     g.count("k")
     assert(g.counts["k"] == 2)
 
-    // Through a local's field, and a field of a field.
     g.vals[2] = 5
     assert(g.vals[2] == 5)
     let h: Holder = Holder { grid: g }
@@ -83,14 +75,12 @@ fn main(): void {
     h.grid.cells[0].x = 3
     assert(h.grid.cells[0].x == 3)
 
-    // A string element: the old one is released, a borrowed new one retained.
     let kept: string = "kept" + "!"
     g.names[1] = kept
     g.names[1] = kept
     assert(g.names[1] == "kept!")
     assert(kept == "kept!")
 
-    // The index is evaluated once.
     calls = 0
     g.vals[next(1)] = 8
     assert(calls == 1)

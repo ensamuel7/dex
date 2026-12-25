@@ -881,21 +881,10 @@ func (p *Parser) parseExprStmt() (ast.Stmt, error) {
 	return &ast.ExprStmt{Pos: pos, Expr: expr}, nil
 }
 
-// pathAssign reads an assignment whose target is an element reached through a
-// path, positioned at the `=`: `self.vals[i] = v`, `o.rows[i].x = v`. The
-// shapes that start with a bare name are recognised earlier, by lookahead.
-//
-// The path is bound once, to a local, and the element is assigned through it:
-// an array or a map is a shared pointer, so writing through the local writes
-// the field, and every ownership and evaluation-order rule an assignment to a
-// named array follows applies unchanged. It also fixes the order: the path is
-// read first, then the index and the value, as Go reads an assignment's left
-// operands before its right side, so a value that replaces the field cannot
-// redirect the write.
 func (p *Parser) pathAssign(pos ast.Pos, target ast.Expr) (ast.Stmt, bool, error) {
 	switch t := target.(type) {
 	case *ast.IndexExpr:
-		p.advance() // consume '='
+		p.advance()
 		value, err := p.parseExpr(0)
 		if err != nil {
 			return nil, true, err
@@ -910,7 +899,7 @@ func (p *Parser) pathAssign(pos ast.Pos, target ast.Expr) (ast.Stmt, bool, error
 		if !ok {
 			return nil, false, nil
 		}
-		p.advance() // consume '='
+		p.advance()
 		value, err := p.parseExpr(0)
 		if err != nil {
 			return nil, true, err
@@ -1043,8 +1032,6 @@ func (p *Parser) elementFieldAssign(pos ast.Pos, name string, index ast.Expr) (a
 	return p.elementFieldWrite(pos, name, index, field, value), nil
 }
 
-// elementFieldWrite is the copy-out, set, write-back of `name[index].field =
-// value`, for an array already bound to name.
 func (p *Parser) elementFieldWrite(pos ast.Pos, name string, index ast.Expr, field string, value ast.Expr) *ast.BlockStmt {
 	at := fmt.Sprintf("_dex_at_%d_%d", pos.Line, pos.Col)
 	elem := fmt.Sprintf("_dex_elem_%d_%d", pos.Line, pos.Col)

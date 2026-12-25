@@ -107,9 +107,6 @@ func TestEnumSwitchWithDefaultKeepsChain(t *testing.T) {
 	assertContains(t, out, "_switch_tag_0->tag == Dex_Expr_Lit")
 }
 
-// The only arm of an exhaustive switch over a one-variant enum is a plain
-// block. Emitted as an `if` on the tag it left C a path off the end of a
-// function whose every arm returns, which warned on every build.
 func TestOneVariantSwitchIsABlock(t *testing.T) {
 	out := generate(t, `
 	enum Shape {
@@ -127,8 +124,6 @@ func TestOneVariantSwitchIsABlock(t *testing.T) {
 	assertContains(t, out, "_switch_tag_0->u.v_Square.f0")
 }
 
-// A spawned method call runs the method on a copy of the receiver moved into
-// the task, rather than calling a C function named after the variable.
 func TestSpawnedMethodMovesItsReceiver(t *testing.T) {
 	out := generate(t, `
 	struct Worker {

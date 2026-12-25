@@ -383,9 +383,6 @@ func TestExternalSizedByRefused(t *testing.T) {
 	}
 }
 
-// A handle type is named as it is written in a diagnostic. It rendered as
-// "unknown", so assigning a File? where a File goes read "expected unknown, got
-// unknown?".
 func TestHandleTypesAreNamedInDiagnostics(t *testing.T) {
 	const decl = `external module c {
 	include "<stdio.h>"

@@ -297,7 +297,6 @@ func (l *Lexer) Tokenize() ([]token.Token, error) {
 				if err != nil {
 					return nil, err
 				}
-				// A char is one byte, so a code point must fit in one.
 				if len(b) != 1 {
 					r, _ := utf8.DecodeRune(b)
 					return nil, fmt.Errorf("%s%d:%d: a char is one byte, and U+%04X takes %d in UTF-8; write it in a string", l.errPrefix(), escLine, escCol, r, len(b))
@@ -305,6 +304,9 @@ func (l *Lexer) Tokenize() ([]token.Token, error) {
 				charVal = rune(b[0])
 			} else {
 				charVal = l.source[l.pos]
+				if charVal > 0x7f {
+					return nil, fmt.Errorf("%s%d:%d: a char is one byte, and U+%04X takes %d in UTF-8; write it in a string", l.errPrefix(), l.line, l.col, charVal, utf8.RuneLen(charVal))
+				}
 				l.advance()
 			}
 			if l.pos >= len(l.source) || l.source[l.pos] != '\'' {
@@ -421,8 +423,6 @@ func (l *Lexer) advance() {
 // If no interpolation, it emits a plain TokenString.
 func (l *Lexer) scanStringLiteral(startLine, startCol int) ([]token.Token, error) {
 	var tokens []token.Token
-	// Bytes, not runes: \xHH is one byte, which need not be a whole UTF-8
-	// sequence, and string([]rune) would encode 0x80 as U+0080.
 	var str []byte
 	hasInterp := false
 	isFirst := true
@@ -547,14 +547,6 @@ func (l *Lexer) scanStringLiteral(startLine, startCol int) ([]token.Token, error
 	return tokens, nil
 }
 
-// readEscape decodes an escape whose backslash has been consumed, from the
-// character after it, and leaves the cursor past it. quote is the literal's
-// own delimiter, the one other character that may be escaped; where names the
-// literal in a diagnostic.
-//
-//	\n \t \r \\ \0   the usual
-//	\xHH            one byte, exactly two hex digits
-//	\u{H...}        a code point, one to six hex digits, written as UTF-8
 func (l *Lexer) readEscape(quote rune, where string) ([]byte, error) {
 	line, col := l.line, l.col
 	c := l.source[l.pos]
@@ -584,7 +576,7 @@ func (l *Lexer) readEscape(quote rune, where string) ([]byte, error) {
 		if l.pos >= len(l.source) || l.source[l.pos] != '{' {
 			return nil, fmt.Errorf("%s%d:%d: \\u takes a code point in braces, as in \\u{1f600}", l.errPrefix(), line, col)
 		}
-		l.advance() // consume '{'
+		l.advance()
 		v, digits := 0, 0
 		for l.pos < len(l.source) && l.source[l.pos] != '}' {
 			d := hexDigit(l.source[l.pos])
@@ -598,7 +590,7 @@ func (l *Lexer) readEscape(quote rune, where string) ([]byte, error) {
 		if l.pos >= len(l.source) || digits == 0 {
 			return nil, fmt.Errorf("%s%d:%d: \\u{...} takes one to six hex digits", l.errPrefix(), line, col)
 		}
-		l.advance() // consume '}'
+		l.advance()
 		if v >= 0xD800 && v <= 0xDFFF {
 			return nil, fmt.Errorf("%s%d:%d: \\u{%x} is a UTF-16 surrogate, not a character", l.errPrefix(), line, col, v)
 		}

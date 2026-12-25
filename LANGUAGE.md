@@ -5232,7 +5232,7 @@ let b: string = str.fromBool(true)    // "true"
 `"\xe9".len()` is 1 where `"\u{e9}".len()` is 2.
 
 A char literal takes the same escapes, with `\'` in place of `\"`. A char is one
-byte, so `'\x1f'`, `'\0'` and `'\u{41}'` are chars and `'\u{e9}'` is an error:
+byte, so `'\x1f'`, `'\0'` and `'\u{41}'` are chars and `'\u{e9}'` and `'é'` are errors:
 `é` takes two bytes, and belongs in a string.
 
 A string carries its length, so a NUL inside one is a byte like any other:

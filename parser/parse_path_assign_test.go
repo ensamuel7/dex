@@ -6,8 +6,6 @@ import (
 	"github.com/ensamuel7/dex/ast"
 )
 
-// An element assigned through a path binds the path once and assigns through
-// the local, so the path is read before the index and the value.
 func TestElementAssignedThroughAPath(t *testing.T) {
 	for _, src := range []string{
 		`self.vals[i] = v`,
@@ -34,8 +32,6 @@ func TestElementAssignedThroughAPath(t *testing.T) {
 	}
 }
 
-// A field of an element reached through a path is the copy-out, set,
-// write-back an element of a named array gets, behind the path's binding.
 func TestElementFieldAssignedThroughAPath(t *testing.T) {
 	for _, src := range []string{
 		`self.cells[i].x = v`,

@@ -117,8 +117,8 @@ func (g *Generator) genCallExpr(out *strings.Builder, e *ast.CallExpr) {
 		}
 		for i, arg := range e.Args {
 			out.WriteString(", ")
-			if i < len(methodParams) &&
-				g.genArgMaybeInterface(out, arg, methodParams[i].Type) {
+			if i < len(methodParams) {
+				g.genParamArg(out, arg, methodParams[i].Type)
 				continue
 			}
 			// A method borrows its arguments just as a free function does, so an
@@ -973,31 +973,39 @@ func (g *Generator) genCallExpr(out *strings.Builder, e *ast.CallExpr) {
 		if i > 0 {
 			out.WriteString(", ")
 		}
-		// Wrap argument for optional parameters if needed
-		if hasFn && i < len(fn.Params) && g.genArgMaybeInterface(out, arg, fn.Params[i].Type) {
-			continue
-		} else if hasFn && i < len(fn.Params) && ast.IsOptionalType(fn.Params[i].Type) {
-			g.genOptionalArg(out, arg, fn.Params[i].Type)
-		} else if hasFn && i < len(fn.Params) && ast.IsRefType(fn.Params[i].Type) {
-			// Insert & when passing value to ref-typed param
-			// but not if the arg is already a ref type
-			argType := g.typeOfExpr(arg)
-			if !ast.IsRefType(argType) {
-				out.WriteString("&")
-				g.genExpr(out, arg)
-			} else if ident, ok := arg.(*ast.Ident); ok && isPrimitiveRef(argType) {
-				// Primitive ref passed to ref param: emit raw pointer name
-				out.WriteString(ident.Name)
-			} else {
-				g.genExpr(out, arg)
-			}
+		if hasFn && i < len(fn.Params) {
+			g.genParamArg(out, arg, fn.Params[i].Type)
 		} else {
-			// The callee borrows its argument, so an argument that allocates is
-			// hoisted and released after the statement rather than leaking.
 			g.genBorrowed(out, arg)
 		}
 	}
 	out.WriteString(")")
+}
+
+func (g *Generator) genParamArg(out *strings.Builder, arg ast.Expr, paramType ast.Type) {
+	// Wrap argument for optional parameters if needed
+	if g.genArgMaybeInterface(out, arg, paramType) {
+		return
+	} else if ast.IsOptionalType(paramType) {
+		g.genOptionalArg(out, arg, paramType)
+	} else if ast.IsRefType(paramType) {
+		// Insert & when passing value to ref-typed param
+		// but not if the arg is already a ref type
+		argType := g.typeOfExpr(arg)
+		if !ast.IsRefType(argType) {
+			out.WriteString("&")
+			g.genExpr(out, arg)
+		} else if ident, ok := arg.(*ast.Ident); ok && isPrimitiveRef(argType) {
+			// Primitive ref passed to ref param: emit raw pointer name
+			out.WriteString(ident.Name)
+		} else {
+			g.genExpr(out, arg)
+		}
+	} else {
+		// The callee borrows its argument, so an argument that allocates is
+		// hoisted and released after the statement rather than leaking.
+		g.genBorrowed(out, arg)
+	}
 }
 
 func (g *Generator) genOptionalArg(out *strings.Builder, arg ast.Expr, paramType ast.Type) {

@@ -763,7 +763,6 @@ func (g *Generator) genStringInterpExpr(out *strings.Builder, e *ast.StringInter
 	for _, part := range e.Parts {
 		if strLit, ok := part.(*ast.StringLit); ok {
 			if strLit.Value != "" {
-				// By length, so a NUL in the literal does not end it.
 				lit := cQuote(strLit.Value)
 				out.WriteString(fmt.Sprintf("dex_sb_append_n(%s, %s, sizeof(%s) - 1); ", sbName, lit, lit))
 			}

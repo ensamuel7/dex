@@ -114,9 +114,6 @@ func displayGrouped(t Type) string {
 	return DisplayType(t)
 }
 
-// displayHandle names an external handle type as it is written, `c.File`. In a
-// user module the external module's key is `<module>__<name>`, to keep it
-// local to that file; the part before the separator is internal.
 func displayHandle(t Type) string {
 	module := HandleModule(t)
 	if i := strings.LastIndex(module, "__"); i >= 0 {

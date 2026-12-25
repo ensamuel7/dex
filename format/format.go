@@ -208,11 +208,6 @@ func render(t token.Token) string {
 	return t.Kind.String()
 }
 
-// literalText is a string or char literal's text as it was written, so an
-// escape keeps its spelling: `\u{e9}` stays `\u{e9}`, where re-escaping the
-// decoded value would write é. A literal newline, tab or carriage return is
-// still written as its escape, as escape always did. A token with no source
-// text falls back to escape.
 func literalText(t token.Token, escape func(string) string) string {
 	if t.Raw == "" {
 		return escape(t.Value)

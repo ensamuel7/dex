@@ -51,9 +51,6 @@ func (g *Generator) poolLiteral(value string) {
 	if _, seen := g.litPool[value]; seen {
 		return
 	}
-	// A literal holding a NUL (`\0`, `\x00`) is pooled like any other: the
-	// pool takes its length from sizeof, so the NUL and what follows it are
-	// kept, where a strlen would end the string there.
 	g.litPool[value] = fmt.Sprintf("_dex_lit_%d", len(g.litOrder))
 	g.litOrder = append(g.litOrder, value)
 }
@@ -65,7 +62,6 @@ func (g *Generator) litRef(value string) string {
 	if sym, ok := g.litPool[value]; ok {
 		return fmt.Sprintf("DEX_LIT(%s)", sym)
 	}
-	// Measured with sizeof rather than strlen, for a literal holding a NUL.
 	lit := cQuote(value)
 	return fmt.Sprintf("dex_string_new(%s, sizeof(%s) - 1)", lit, lit)
 }
@@ -82,12 +78,6 @@ func (g *Generator) emitStringLitPool(out *strings.Builder) {
 	out.WriteString("\n")
 }
 
-// cQuote writes a Dex string's bytes as a C string literal. Go's %q is close
-// but not C: its \x escapes are greedy in C, so "\x1f" followed by "abc" read
-// as one escape there, and it writes a stray byte that is not UTF-8 in a form
-// C does not share. A control byte, DEL, a NUL and a byte that is not part of
-// a valid UTF-8 sequence are written as three octal digits, which C reads as
-// exactly one byte whatever follows; valid UTF-8 is written as itself.
 func cQuote(s string) string {
 	var b strings.Builder
 	b.Grow(len(s) + 2)
@@ -106,7 +96,6 @@ func cQuote(s string) string {
 		case '\t':
 			b.WriteString(`\t`)
 		case '?':
-			// Two in a row could start a trigraph under a strict C standard.
 			b.WriteString(`\?`)
 		default:
 			if c < 0x20 || c == 0x7f {

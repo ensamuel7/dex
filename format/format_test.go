@@ -264,8 +264,6 @@ func TestKeepsEveryEscape(t *testing.T) {
 	}
 }
 
-// An escape keeps its spelling. The formatter re-escaped the decoded value,
-// which would write `\u{e9}` back as é and `\x1f` as the raw byte.
 func TestKeepsHowAnEscapeIsSpelled(t *testing.T) {
 	src := "fn f(n: int): void {\n" +
 		"    let a: string = \"\\u{e9} \\u{1F600} \\x1f \\0 \\xE9\"\n" +
@@ -276,7 +274,6 @@ func TestKeepsHowAnEscapeIsSpelled(t *testing.T) {
 	if got := format(t, src); got != src {
 		t.Errorf("escapes changed:\n got %q\nwant %q", got, src)
 	}
-	// A literal tab or carriage return is still written as its escape.
 	raw := "fn f(): void {\n    let s: string = \"a\tb\rc \\u{e9}\"\n}\n"
 	want := "fn f(): void {\n    let s: string = \"a\\tb\\rc \\u{e9}\"\n}\n"
 	if got := format(t, raw); got != want {

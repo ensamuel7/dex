@@ -429,7 +429,7 @@ func isPrefixOperator(p *printer, i int) bool {
 // `return -x` is a prefix operator.
 func endsOperand(k token.TokenKind) bool {
 	switch k {
-	case token.TokenIdent, token.TokenInt, token.TokenFloat, token.TokenString,
+	case token.TokenIdent, token.TokenInt, token.TokenFloat, token.TokenString, token.TokenTag,
 		token.TokenChar, token.TokenTrue, token.TokenFalse, token.TokenNull,
 		token.TokenRParen, token.TokenRBracket, token.TokenRBrace,
 		token.TokenPlusPlus, token.TokenMinusMinus, token.TokenMutex:

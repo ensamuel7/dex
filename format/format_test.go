@@ -41,6 +41,20 @@ func TestCanonicalShape(t *testing.T) {
 				"fn main(): void {\n    let t = T {}\n    t.string(\"a\").default(\"x\")\n    let b = t.if()\n}\n",
 		},
 		{
+			// Only the raw string's first line shares the line with the const, so
+			// it is not pushed to the next one for the width of the whole query.
+			name: "a multi-line raw string stays after its =",
+			in: "const Q: string = `\n    SELECT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n    FROM t`\n\n" +
+				"fn f(): string {\n    return `\n        SELECT 1` + \" AS one\"\n}\n",
+			want: "const Q: string = `\n    SELECT aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n    FROM t`\n\n" +
+				"fn f(): string {\n    return `\n        SELECT 1` + \" AS one\"\n}\n",
+		},
+		{
+			name: "a query joined to its fragments stays as written",
+			in:   "const Q: string = `\n    SELECT count(*) FROM chargers c WHERE c.org_id = :org AND c.deleted_at IS NULL AND ` + ANSWERING + ` AND ` + PRICED + `\n    ORDER BY 1`\n",
+			want: "const Q: string = `\n    SELECT count(*) FROM chargers c WHERE c.org_id = :org AND c.deleted_at IS NULL AND ` + ANSWERING + ` AND ` + PRICED + `\n    ORDER BY 1`\n",
+		},
+		{
 			name: "a statement broken for no reason is joined",
 			in:   "fn f(): int {\n    return 1 +\n        2 +\n        3\n}\n",
 			want: "fn f(): int {\n    return 1 + 2 + 3\n}\n",

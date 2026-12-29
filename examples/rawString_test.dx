@@ -9,6 +9,6 @@ WHERE note = 'a\n' AND code = ${x}`
     assert(sql.split("\n").len() == 3)
     assert(`abc`.len() == 3)
     assert(`` == "")
-    let joined: string = `a` +`b`
+    let joined: string = `a` + `b`
     assert(joined == "ab")
 }

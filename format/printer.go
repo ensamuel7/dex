@@ -2,6 +2,7 @@ package format
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ensamuel7/dex/token"
 )
@@ -240,7 +241,7 @@ func (p *printer) flat(lo, hi int) {
 }
 
 func (p *printer) flatWidth(lo, hi int) int {
-	w := 0
+	w, widest := 0, 0
 	for k := lo; k < hi; k++ {
 		// A line comment runs to the end of the line, so nothing after one can
 		// share it: a run with a comment anywhere but last never fits.
@@ -250,9 +251,16 @@ func (p *printer) flatWidth(lo, hi int) int {
 		if k > lo && p.space(k) {
 			w++
 		}
+		// A multi-line raw string ends the line it opens on: what has to fit is
+		// the text up to its first line break, then its last line and what follows.
+		if text := p.it[k].text; strings.Contains(text, "\n") {
+			widest = max(widest, w+utf8.RuneCountInString(text[:strings.Index(text, "\n")]))
+			w = utf8.RuneCountInString(text[strings.LastIndex(text, "\n")+1:])
+			continue
+		}
 		w += p.it[k].width()
 	}
-	return w
+	return max(widest, w)
 }
 
 // broken prints a segment too wide for one line. Where it breaks is decided
@@ -369,6 +377,12 @@ func (p *printer) staysFlat(open, close, hi int) bool {
 func (p *printer) preferGroup(op, hi, cont int) bool {
 	if p.opPrecedence(op) != 1 {
 		return false
+	}
+	// A query written as a multi-line raw string lays itself out: breaking
+	// after the `=` or at the `+` joining it to a fragment narrows none of its
+	// lines, so it stays as written.
+	if k := op + 1; k < hi && p.it[k].kind == token.TokenTag && strings.Contains(p.it[k].text, "\n") {
+		return true
 	}
 	// A hugged group reads better kept on the line whatever else would fit,
 	// because the brackets stay with the call they belong to.
@@ -745,7 +759,11 @@ func (p *printer) write(s string) {
 		p.needIndent = false
 	}
 	p.buf.WriteString(s)
-	p.col += len([]rune(s))
+	if i := strings.LastIndex(s, "\n"); i >= 0 {
+		p.col = utf8.RuneCountInString(s[i+1:])
+		return
+	}
+	p.col += utf8.RuneCountInString(s)
 }
 
 func (p *printer) newline(indent int) {

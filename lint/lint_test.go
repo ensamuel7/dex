@@ -1419,3 +1419,44 @@ fn main(): void {
 		t.Errorf("findings for a forwarded call: %s", detail(findings))
 	}
 }
+
+func TestPrivateMethodReachedOnlyThroughAnUnusedGenericIsNotReported(t *testing.T) {
+	// Core.narrow is only called from the generic method Query<T>.where<V>, which
+	// main never calls, so no instance of where exists to make the call visible.
+	findings := lintProject(t, map[string]string{
+		"db/query.dx": `struct Core {
+    n: int
+
+    private fn narrow(by: int): Core {
+        return Core { n: n + by }
+    }
+}
+
+struct Query<T> {
+    core: Core
+    sample: T
+
+    fn where<V>(by: int, value: V): Query<T> {
+        return Query<T> { core: core.narrow(by), sample: sample }
+    }
+
+    fn count(): int {
+        return core.n
+    }
+}
+
+fn ints(): Query<int> {
+    return Query<int> { core: Core { n: 0 }, sample: 1 }
+}
+`,
+		"main.dx": `import "db/query"
+
+fn main(): void {
+    assert(query.ints().count() == 0)
+}
+`,
+	})
+	if len(findings) > 0 {
+		t.Errorf("findings for a private method reached through a generic: %s", detail(findings))
+	}
+}

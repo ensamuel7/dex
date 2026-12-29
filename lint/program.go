@@ -199,6 +199,10 @@ func (l *linter) methodNames() map[string]bool {
 	for _, sd := range l.program.Structs {
 		for _, m := range sd.Methods {
 			names[sd.Name+"_"+m.Name] = true
+			if sd.Module != "" {
+				// A module's struct methods are flattened under the module's name too.
+				names[sd.Module+"_"+sd.Name+"_"+m.Name] = true
+			}
 		}
 	}
 	return names

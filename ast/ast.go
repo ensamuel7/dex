@@ -49,50 +49,55 @@ const TypeInferred Type = -1
 // Used during type checking; null can only be assigned to optional types.
 const TypeNull Type = -2
 
-// Struct type system: dynamic IDs starting at 1000
-const TypeStructBase Type = 1000
+// TypeRange is how many ids each kind of type below may number. A large app
+// passes a thousand structs, so each range is wide and allocID refuses to run
+// one into the next.
+const TypeRange Type = 100000
 
-// Channel type system: dynamic IDs starting at 2000
-const TypeChanBase Type = 2000
+// Struct type system: dynamic IDs starting at 1*TypeRange
+const TypeStructBase Type = 1 * TypeRange
 
-// Task type system: dynamic IDs starting at 3000
-const TypeTaskBase Type = 3000
+// Channel type system: dynamic IDs starting at 2*TypeRange
+const TypeChanBase Type = 2 * TypeRange
 
-// Function type system: dynamic IDs starting at 4000
-const TypeFuncBase Type = 4000
+// Task type system: dynamic IDs starting at 3*TypeRange
+const TypeTaskBase Type = 3 * TypeRange
 
-// Weak reference type system: dynamic IDs starting at 5000
-const TypeWeakBase Type = 5000
+// Function type system: dynamic IDs starting at 4*TypeRange
+const TypeFuncBase Type = 4 * TypeRange
 
-// Struct array type system: dynamic IDs starting at 6000
-const TypeStructArrayBase Type = 6000
+// Weak reference type system: dynamic IDs starting at 5*TypeRange
+const TypeWeakBase Type = 5 * TypeRange
 
-// Optional type system: dynamic IDs starting at 7000
-const TypeOptionalBase Type = 7000
+// Struct array type system: dynamic IDs starting at 6*TypeRange
+const TypeStructArrayBase Type = 6 * TypeRange
 
-// Reference type system: dynamic IDs starting at 8000
-const TypeRefBase Type = 8000
+// Optional type system: dynamic IDs starting at 7*TypeRange
+const TypeOptionalBase Type = 7 * TypeRange
 
-// Map type system: dynamic IDs starting at 9000
-const TypeMapBase Type = 9000
+// Reference type system: dynamic IDs starting at 8*TypeRange
+const TypeRefBase Type = 8 * TypeRange
 
-// Enum type system: dynamic IDs starting at 10000
-const TypeEnumBase Type = 10000
+// Map type system: dynamic IDs starting at 9*TypeRange
+const TypeMapBase Type = 9 * TypeRange
 
-// Interface type system: dynamic IDs starting at 11000
-const TypeInterfaceBase Type = 11000
+// Enum type system: dynamic IDs starting at 1*TypeRange0
+const TypeEnumBase Type = 10 * TypeRange
 
-// Type parameter system: dynamic IDs starting at 12000.
+// Interface type system: dynamic IDs starting at 11*TypeRange
+const TypeInterfaceBase Type = 11 * TypeRange
+
+// Type parameter system: dynamic IDs starting at 12*TypeRange.
 //
 // A type parameter is a real registered type while a generic declaration is
 // being parsed, which is what lets `fn max<T>(a: T, b: T): T` parse with the
 // ordinary type machinery. It never survives into a checked program: every use
 // is monomorphised to a concrete instantiation first, so reaching codegen with
 // one is a compiler bug rather than a language feature.
-const TypeParamBase Type = 12000
+const TypeParamBase Type = 12 * TypeRange
 
-// Opaque C handle system: dynamic IDs starting at 13000.
-const TypeHandleBase Type = 13000
+// Opaque C handle system: dynamic IDs starting at 13*TypeRange.
+const TypeHandleBase Type = 13 * TypeRange
 
 type StructField struct {
 	Name        string
@@ -184,6 +189,13 @@ func init() {
 	ResetStructTypes()
 }
 
+func allocID(base Type, n int, kind string) Type {
+	if Type(n) >= TypeRange {
+		panic(fmt.Sprintf("too many %s types: a program may have at most %d", kind, TypeRange))
+	}
+	return base + Type(n)
+}
+
 func ResetStructTypes() {
 	structDefs = nil
 	structByName = make(map[string]Type)
@@ -199,7 +211,7 @@ func RegisterStructType(def StructDef) Type {
 		}
 		return id
 	}
-	id := TypeStructBase + Type(len(structDefs))
+	id := allocID(TypeStructBase, len(structDefs), "struct")
 	structByName[def.Name] = id
 	structDefs = append(structDefs, def)
 	return id

@@ -1,6 +1,9 @@
 package ast
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestIsArrayType(t *testing.T) {
 	tests := []struct {
@@ -1094,4 +1097,28 @@ func TestTagValue(t *testing.T) {
 	if got, _ := TagValue(`db json:"total"`, "json"); got != "total" {
 		t.Errorf("a well-formed pair after a malformed one must still be found, got %q", got)
 	}
+}
+
+func TestManyStructTypesStayStructs(t *testing.T) {
+	ResetStructTypes()
+	defer ResetStructTypes()
+	var last Type
+	for i := 0; i < 2500; i++ {
+		last = RegisterStructType(StructDef{Name: fmt.Sprintf("S%d", i)})
+	}
+	if !IsStructType(last) {
+		t.Fatalf("struct 2500 got id %d, outside the struct range", last)
+	}
+	if last >= TypeChanBase {
+		t.Fatalf("struct 2500 ran into the channel range: %d", last)
+	}
+}
+
+func TestTypeRangeOverflowIsRefused(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("an id past the range was handed out")
+		}
+	}()
+	allocID(TypeStructBase, int(TypeRange), "struct")
 }

@@ -24,7 +24,7 @@ func ChanTypeOf(elemType Type) Type {
 	if id, ok := chanByElem[elemType]; ok {
 		return id
 	}
-	id := TypeChanBase + Type(len(chanTypes))
+	id := allocID(TypeChanBase, len(chanTypes), "channel")
 	chanByElem[elemType] = id
 	chanTypes = append(chanTypes, elemType)
 	return id
@@ -61,7 +61,7 @@ func TaskTypeOf(returnType Type) Type {
 	if id, ok := taskByRet[returnType]; ok {
 		return id
 	}
-	id := TypeTaskBase + Type(len(taskTypes))
+	id := allocID(TypeTaskBase, len(taskTypes), "task")
 	taskByRet[returnType] = id
 	taskTypes = append(taskTypes, returnType)
 	return id
@@ -116,7 +116,7 @@ func FuncTypeOf(params []Type, returnType Type) Type {
 	if id, ok := funcTypeKeys[key]; ok {
 		return id
 	}
-	id := TypeFuncBase + Type(len(funcTypes))
+	id := allocID(TypeFuncBase, len(funcTypes), "function")
 	funcTypeKeys[key] = id
 	// Copy params to avoid aliasing
 	paramsCopy := make([]Type, len(params))
@@ -193,7 +193,7 @@ func WeakTypeOf(innerType Type) Type {
 	if id, ok := weakByInner[innerType]; ok {
 		return id
 	}
-	id := TypeWeakBase + Type(len(weakTypes))
+	id := allocID(TypeWeakBase, len(weakTypes), "weak reference")
 	weakByInner[innerType] = id
 	weakTypes = append(weakTypes, innerType)
 	return id
@@ -230,7 +230,7 @@ func StructArrayTypeOf(elemType Type) Type {
 	if id, ok := structArrayByElem[elemType]; ok {
 		return id
 	}
-	id := TypeStructArrayBase + Type(len(structArrayTypes))
+	id := allocID(TypeStructArrayBase, len(structArrayTypes), "struct array")
 	structArrayByElem[elemType] = id
 	structArrayTypes = append(structArrayTypes, elemType)
 	return id
@@ -267,7 +267,7 @@ func OptionalTypeOf(innerType Type) Type {
 	if id, ok := optionalByInner[innerType]; ok {
 		return id
 	}
-	id := TypeOptionalBase + Type(len(optionalTypes))
+	id := allocID(TypeOptionalBase, len(optionalTypes), "optional")
 	optionalByInner[innerType] = id
 	optionalTypes = append(optionalTypes, innerType)
 	return id
@@ -304,7 +304,7 @@ func RefTypeOf(innerType Type) Type {
 	if id, ok := refByInner[innerType]; ok {
 		return id
 	}
-	id := TypeRefBase + Type(len(refTypes))
+	id := allocID(TypeRefBase, len(refTypes), "reference")
 	refByInner[innerType] = id
 	refTypes = append(refTypes, innerType)
 	return id
@@ -356,7 +356,7 @@ func MapTypeOf(keyType, valueType Type) Type {
 	if id, ok := mapTypeKeys[key]; ok {
 		return id
 	}
-	id := TypeMapBase + Type(len(mapTypes))
+	id := allocID(TypeMapBase, len(mapTypes), "map")
 	mapTypeKeys[key] = id
 	mapTypes = append(mapTypes, MapTypeInfo{KeyType: keyType, ValueType: valueType})
 	return id
@@ -460,7 +460,7 @@ func RegisterEnumType(def EnumDef) Type {
 		}
 		return id
 	}
-	id := TypeEnumBase + Type(len(enumDefs))
+	id := allocID(TypeEnumBase, len(enumDefs), "enum")
 	enumByName[def.Name] = id
 	enumDefs = append(enumDefs, def)
 	return id
@@ -562,7 +562,7 @@ func RegisterInterfaceType(def InterfaceDef) Type {
 		}
 		return id
 	}
-	id := TypeInterfaceBase + Type(len(interfaceDefs))
+	id := allocID(TypeInterfaceBase, len(interfaceDefs), "interface")
 	interfaceByName[def.Name] = id
 	interfaceDefs = append(interfaceDefs, def)
 	return id
@@ -644,7 +644,7 @@ func RegisterTypeParam(name string) Type {
 	if id, ok := typeParamByName[name]; ok {
 		return id
 	}
-	id := TypeParamBase + Type(len(typeParamNames))
+	id := allocID(TypeParamBase, len(typeParamNames), "type parameter")
 	typeParamByName[name] = id
 	typeParamNames = append(typeParamNames, name)
 	return id
@@ -696,7 +696,7 @@ func HandleTypeOf(module, name, closer string) Type {
 	if id, ok := handleByName[key]; ok {
 		return id
 	}
-	id := TypeHandleBase + Type(len(handleTypes))
+	id := allocID(TypeHandleBase, len(handleTypes), "handle")
 	handleByName[key] = id
 	handleTypes = append(handleTypes, handleInfo{Module: module, Name: name, Closer: closer})
 	return id

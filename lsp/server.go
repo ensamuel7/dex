@@ -247,6 +247,8 @@ func (s *Server) handleMessage(msg *jsonrpcMessage) {
 		s.handleSemanticTokens(msg)
 	case "textDocument/formatting":
 		s.handleFormatting(msg)
+	case "textDocument/foldingRange":
+		s.handleFoldingRange(msg)
 	default:
 		// Unknown method — respond with method not found if it has an ID
 		if msg.ID != nil && msg.Method != "" {
@@ -268,6 +270,7 @@ func (s *Server) handleInitialize(msg *jsonrpcMessage) {
 			"hoverProvider":              true,
 			"definitionProvider":         true,
 			"documentFormattingProvider": true,
+			"foldingRangeProvider":       true,
 			"codeActionProvider": map[string]interface{}{
 				"codeActionKinds": []string{codeActionQuickFix},
 			},

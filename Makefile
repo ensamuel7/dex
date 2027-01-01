@@ -1,4 +1,4 @@
-DEX_VERSION ?= 0.9.76
+DEX_VERSION ?= 0.9.77
 IMAGE_NAME  := ensamuel7/dexlang
 PREFIX      ?= /usr/local
 

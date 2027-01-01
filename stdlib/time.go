@@ -7,7 +7,12 @@ import (
 )
 
 //go:embed cruntime/time.c
-var timeRuntime string
+var timeRuntimeBase string
+
+//go:embed cruntime/time_zone.c
+var timeZoneRuntime string
+
+var timeRuntime = timeRuntimeBase + timeZoneRuntime
 
 func init() {
 	Register(&Module{
@@ -65,6 +70,22 @@ func init() {
 				ReturnType: ast.TypeString,
 				CName:      "dex_time_iso_now",
 				Doc:        "Return the current time as an ISO 8601 string (UTC).",
+			},
+			"isZone": {
+				Params:     []ast.Type{ast.TypeString},
+				ParamNames: []string{"zone"},
+				ReturnType: ast.TypeBool,
+				CName:      "dex_time_is_zone",
+				RawParams:  []int{0},
+				Doc:        "Whether zone names a time zone time.offset can use: \"UTC\", or an IANA name such as \"Europe/London\" that the zone database ($TZDIR, else /usr/share/zoneinfo) has a readable file for. False for a name with .., a leading / or anything but letters, digits, _ - + and /.",
+			},
+			"offset": {
+				Params:     []ast.Type{ast.TypeString, ast.TypeLong},
+				ParamNames: []string{"zone", "at"},
+				ReturnType: ast.TypeLong,
+				CName:      "dex_time_offset",
+				RawParams:  []int{0},
+				Doc:        "Seconds east of UTC that zone keeps at the Unix instant at (seconds), daylight saving included: 3600 for Europe/London in summer, -18000 for America/New_York in winter. Read from the zone's TZif file, cached, and never through the process's TZ. A zone time.isZone rejects stops the program with a runtime error, as an index out of bounds does, so check a zone from outside the program with isZone first.",
 			},
 			"unixNow": {
 				Params:     []ast.Type{},

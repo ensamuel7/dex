@@ -4463,6 +4463,8 @@ let elapsed: long = time.now() - start
 | `format`        | `format(timestamp: long, layout: string): string` | Format a Unix timestamp (seconds). Use `"iso8601"` for ISO 8601 format, or strftime patterns. |
 | `isoNow`        | `isoNow(): string`               | Current time as ISO 8601 string (UTC)            |
 | `unixNow`       | `unixNow(): long`                | Current Unix timestamp in seconds (wall clock)   |
+| `isZone`        | `isZone(zone: string): bool`     | Whether `zone` is `"UTC"` or a zone database name such as `"Europe/London"` |
+| `offset`        | `offset(zone: string, at: long): long` | Seconds east of UTC that `zone` keeps at the Unix instant `at`, daylight saving included |
 
 **Timer/Interval example:**
 
@@ -4483,6 +4485,44 @@ fn main(): void {
 ```
 
 Timer callbacks must take no parameters and return void. Each timer runs on a separate thread.
+
+#### Time zones
+
+`time.format` and `time.isoNow` work in UTC. A named zone's offset comes from
+`time.offset`, which reads the zone's TZif file from the zone database:
+`/usr/share/zoneinfo`, or the directory in `TZDIR` when the program first looks
+a zone up. It reads version 1, 2 and 3 files, and the rule in a file's footer
+answers for instants after its last transition. Each zone is read once and
+kept for the life of the process, and the process's `TZ` is never touched, so
+`time.offset` is safe on any thread.
+
+```dex
+import "time"
+
+let at: long = 1815652800                      // 2027-07-15T12:00:00Z
+time.offset("Europe/London", at)               // 3600: British Summer Time
+time.offset("America/New_York", at)            // -14400
+time.offset("Asia/Kolkata", at)                // 19800: +5:30
+time.offset("UTC", at)                         // 0
+```
+
+- A zone is `"UTC"` or a name the database has a file for, spelled exactly:
+  `"Etc/UTC"` and `"Africa/Accra"`, not `"utc"` or `"europe/london"`, even on a
+  case-insensitive file system. A name is letters, digits, `_`, `-` and `+` in
+  parts separated by `/`, so `..` and a leading `/` can never reach outside the
+  directory; `isZone` is false for them.
+- `time.offset` on a zone `isZone` rejects stops the program with
+  `runtime error: time.offset: unknown time zone "Mars/Base"`, as an index out
+  of bounds does. No standard library function throws, which is what lets lint
+  see every exception in the `.dx` source, so a zone that comes from outside the
+  program, a user's setting or a request, is checked with `isZone` first, and
+  the program throws its own exception if it wants one.
+- `"UTC"` needs no database; every other name does. Debian images have it,
+  `debian:trixie-slim` and `bookworm-slim` included, because `tzdata` is a
+  required package there. `ubuntu` and `alpine` images do not, so the runtime
+  stage adds it: `RUN apt-get update && apt-get install -y --no-install-recommends tzdata`
+  or `RUN apk add --no-cache tzdata`. Copying `/usr/share/zoneinfo` from the
+  build stage works too.
 
 ### ws
 

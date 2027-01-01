@@ -1,0 +1,91 @@
+// Named zones: time.isZone and time.offset, read from the zone database's TZif files.
+import "fmt"
+import "time"
+
+// The offset either side of a change: one second before it, and the instant it happens.
+fn changesAt(zone: string, at: long, before: long, after: long): void {
+    assert(time.offset(zone, at - 1) == before)
+    assert(time.offset(zone, at) == after)
+}
+
+fn londonAt(at: long): long {
+    return time.offset("Europe/London", at)
+}
+
+fn main(): void {
+    assert(time.isZone("UTC"))
+    assert(time.isZone("Etc/UTC"))
+    assert(time.isZone("Europe/London"))
+    assert(time.offset("UTC", 1798761600) == 0)
+    assert(time.offset("Etc/UTC", 1798761600) == 0)
+
+    assert(!time.isZone("Mars/Olympus_Mons"))
+    assert(!time.isZone(""))
+    assert(!time.isZone("utc"))
+    assert(!time.isZone("Europe"))
+    assert(!time.isZone("Europe/"))
+    assert(!time.isZone("Europe//London"))
+    assert(!time.isZone("Europe/London "))
+    assert(!time.isZone("Europe/London\0"))
+
+    // Nothing reaches outside the zone directory, even a path that would lead back into it.
+    assert(!time.isZone("../zoneinfo/Europe/London"))
+    assert(!time.isZone("Europe/../Europe/London"))
+    assert(!time.isZone("/usr/share/zoneinfo/Europe/London"))
+    assert(!time.isZone("/etc/passwd"))
+    assert(!time.isZone(".."))
+
+    // 2027-01-01T00:00:00Z
+    assert(time.offset("Africa/Accra", 1798761600) == 0)
+    assert(time.offset("Asia/Kolkata", 1798761600) == 19800)
+
+    // Europe/London: GMT in January, BST in July, changing at 01:00Z on the last Sundays of March and October.
+    assert(time.offset("Europe/London", 1800014400) == 0)
+    assert(time.offset("Europe/London", 1815652800) == 3600)
+    changesAt("Europe/London", 1806195600, 0, 3600)
+    changesAt("Europe/London", 1824944400, 3600, 0)
+
+    assert(time.offset("America/New_York", 1800014400) == -18000)
+    assert(time.offset("America/New_York", 1815652800) == -14400)
+    changesAt("America/New_York", 1805007600, -18000, -14400)
+    changesAt("America/New_York", 1825567200, -14400, -18000)
+
+    // Lord Howe Island moves its clocks by half an hour: +10:30 in winter, +11 in summer.
+    assert(time.offset("Australia/Lord_Howe", 1799971200) == 39600)
+    assert(time.offset("Australia/Lord_Howe", 1815609600) == 37800)
+    changesAt("Australia/Lord_Howe", 1806764400, 39600, 37800)
+    changesAt("Australia/Lord_Howe", 1822491000, 37800, 39600)
+
+    // Samoa crossed the date line at the end of 2011-12-29 local time and skipped the 30th: -10 to +14.
+    changesAt("Pacific/Apia", 1325239200, -36000, 50400)
+
+    // Centuries past the last transition, where only the footer's rule knows the answer.
+    assert(time.offset("Europe/London", 7258118400) == 0)
+    assert(time.offset("Europe/London", 7273756800) == 3600)
+    changesAt("Europe/London", 7265725200, 0, 3600)
+    changesAt("Europe/London", 7283869200, 3600, 0)
+    changesAt("America/New_York", 5686009200, -18000, -14400)
+    changesAt("America/New_York", 5706568800, -14400, -18000)
+    changesAt("Australia/Lord_Howe", 5688370800, 39600, 37800)
+    changesAt("Australia/Lord_Howe", 5704097400, 37800, 39600)
+    assert(time.offset("Australia/Lord_Howe", 10413792000) == 39600)
+
+    // Version 3 footers: Israel changes at 26:00 on a Thursday, Greenland at -01:00 on a Sunday.
+    changesAt("Asia/Jerusalem", 5687625600, 7200, 10800)
+    changesAt("Asia/Jerusalem", 5705938800, 10800, 7200)
+    changesAt("America/Nuuk", 5687802000, -7200, -3600)
+    changesAt("America/Nuuk", 5705946000, -3600, -7200)
+
+    // 1800-01-01T00:00:00Z, before the first transition: local mean time, to the second.
+    assert(time.offset("America/New_York", -5364662400) == -17762)
+    assert(time.offset("Europe/London", -5364662400) == -75)
+    assert(time.offset("Asia/Kolkata", -5364662400) == 21208)
+
+    // A zone is read once and then served from the cache, on any thread.
+    let a = spawn londonAt(1815652800)
+    let b = spawn londonAt(1800014400)
+    assert(receive(a) == 3600)
+    assert(receive(b) == 0)
+
+    fmt.println("time_zone_test: all assertions passed")
+}

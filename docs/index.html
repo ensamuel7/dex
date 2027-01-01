@@ -372,6 +372,7 @@ CMD ["app"]</code></pre>
 </div>
 <p>A project with a <code>dex.mod</code> needs its libraries fetched first: add <code>RUN dex mod download</code> before the build. Without a <code>dex.mod</code> that command fails, so leave it out.</p>
 <p>The runtime image must be the same Debian release the dex image is built on (13, "trixie"), because the binary links against that release's libraries.</p>
+<p>A program that uses <code>time.offset</code> with a named zone also needs the zone database, which Debian's <code>tzdata</code> package provides and <code>debian:trixie-slim</code> already has.</p>
 <p>The binary links only the libraries for the modules it imports. A program using nothing beyond <code>fmt</code> needs libc alone, so the <code>apt-get</code> line can go. To see exactly what one needs: <code>docker run --rm -v "$(pwd):/workspace" --entrypoint ldd ensamuel7/dexlang build/main</code>.</p>
 <p><code>latest</code> follows each release. For a build that must not change under you, pin a version instead: the image tags are listed on <a href="https://hub.docker.com/r/ensamuel7/dexlang/tags">Docker Hub</a>, and every release is on the <a onclick="show('versions')" style="cursor:pointer">Versions</a> page.</p>
 
@@ -452,6 +453,8 @@ individual ones off.</p>
 <p>The Docker image's <code>latest</code> tag follows releases. To pin one, use a tag from <a href="https://hub.docker.com/r/ensamuel7/dexlang/tags">Docker Hub</a>, which lists the versions that have an image.</p>
 <table>
 <tr><th>Version</th><th>Released</th><th></th></tr>
+<tr><td><code>0.9.76</code></td><td>2026-12-29</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.76">Release notes and downloads</a></td></tr>
+<tr><td><code>0.9.75</code></td><td>2026-12-29</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.75">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.74</code></td><td>2026-12-16</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.74">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.73</code></td><td>2026-12-15</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.73">Release notes and downloads</a></td></tr>
 <tr><td><code>0.9.72</code></td><td>2026-12-15</td><td><a href="https://github.com/ensamuel7/dex/releases/tag/v0.9.72">Release notes and downloads</a></td></tr>
@@ -1707,7 +1710,7 @@ import "json"</code></pre>
 <tr><td><code><a onclick="show('mod-reflect')" style="cursor:pointer">reflect</a></code></td><td>Read and write a struct&#39;s fields by position at runtime</td><td>22</td></tr>
 <tr><td><code><a onclick="show('mod-smtp')" style="cursor:pointer">smtp</a></code></td><td>Send email over SMTP</td><td>2</td></tr>
 <tr><td><code><a onclick="show('mod-str')" style="cursor:pointer">str</a></code></td><td>Conversions between strings and numbers</td><td>7</td></tr>
-<tr><td><code><a onclick="show('mod-time')" style="cursor:pointer">time</a></code></td><td>Clocks, sleeping, timers and formatting</td><td>9</td></tr>
+<tr><td><code><a onclick="show('mod-time')" style="cursor:pointer">time</a></code></td><td>Clocks, sleeping, timers and formatting</td><td>11</td></tr>
 <tr><td><code><a onclick="show('mod-ws')" style="cursor:pointer">ws</a></code></td><td>WebSocket server and client (RFC 6455)</td><td>11</td></tr>
 </table>
 <p>Client libraries that wrap a C library or stand on their own, such as the <a onclick="show('lib-dexqu')" style="cursor:pointer">dexqu</a> query builder, are published separately and installed with <code>dex get</code>. See <a onclick="show('libraries')" style="cursor:pointer">Libraries</a>.</p>
@@ -2207,11 +2210,15 @@ import "json"</code></pre>
 
 <div class="func-card"><div class="sig"><span class="module">time</span>.format(<span class="ptype">timestamp: long, layout: string</span>) <span class="ret">-&gt; string</span></div><p class="doc">Format a Unix timestamp (seconds) using a strftime layout or &#34;iso8601&#34;.</p></div>
 
+<div class="func-card"><div class="sig"><span class="module">time</span>.isZone(<span class="ptype">zone: string</span>) <span class="ret">-&gt; bool</span></div><p class="doc">Whether zone names a time zone time.offset can use: &#34;UTC&#34;, or an IANA name such as &#34;Europe/London&#34; that the zone database ($TZDIR, else /usr/share/zoneinfo) has a readable file for. False for a name with .., a leading / or anything but letters, digits, _ - &#43; and /.</p></div>
+
 <div class="func-card"><div class="sig"><span class="module">time</span>.isoNow(<span class="ptype"></span>) <span class="ret">-&gt; string</span></div><p class="doc">Return the current time as an ISO 8601 string (UTC).</p></div>
 
 <div class="func-card"><div class="sig"><span class="module">time</span>.now(<span class="ptype"></span>) <span class="ret">-&gt; long</span></div><p class="doc">Return the current Unix timestamp in seconds.</p></div>
 
 <div class="func-card"><div class="sig"><span class="module">time</span>.nowNs(<span class="ptype"></span>) <span class="ret">-&gt; long</span></div><p class="doc">Return the current Unix timestamp in nanoseconds.</p></div>
+
+<div class="func-card"><div class="sig"><span class="module">time</span>.offset(<span class="ptype">zone: string, at: long</span>) <span class="ret">-&gt; long</span></div><p class="doc">Seconds east of UTC that zone keeps at the Unix instant at (seconds), daylight saving included: 3600 for Europe/London in summer, -18000 for America/New_York in winter. Read from the zone&#39;s TZif file, cached, and never through the process&#39;s TZ. A zone time.isZone rejects stops the program with a runtime error, as an index out of bounds does, so check a zone from outside the program with isZone first.</p></div>
 
 <div class="func-card"><div class="sig"><span class="module">time</span>.setInterval(<span class="ptype">fn: fn(): void, ms: int</span>) <span class="ret">-&gt; int</span></div><p class="doc">Call a function repeatedly every specified number of milliseconds. Returns a timer ID.</p></div>
 
@@ -3499,6 +3506,23 @@ fn main(): void {
 let iso: string = time.isoNow()                     // "2025-01-15T10:30:00Z"
 let formatted: string = time.format(ts, "iso8601")  // ISO 8601
 let custom: string = time.format(ts, "%Y-%m-%d")    // "2025-01-15"</code></pre>
+
+<h3>Time Zones</h3>
+
+<h4>isZone</h4>
+<div class="func-card"><div class="sig"><span class="module">time</span>.isZone(<span class="ptype">zone: string</span>) <span class="ret">-&gt; bool</span></div></div>
+<p>Whether <code>zone</code> is <code>"UTC"</code> or a name the zone database has a file for, spelled exactly, such as <code>"Europe/London"</code>. False for a name with <code>..</code> or a leading <code>/</code>.</p>
+
+<h4>offset</h4>
+<div class="func-card"><div class="sig"><span class="module">time</span>.offset(<span class="ptype">zone: string, at: long</span>) <span class="ret">-&gt; long</span></div></div>
+<p>Seconds east of UTC that <code>zone</code> keeps at the Unix instant <code>at</code>, daylight saving included. It reads the zone's TZif file from <code>/usr/share/zoneinfo</code> (or <code>$TZDIR</code>) once and caches it, never touching the process's <code>TZ</code>, so it is safe on any thread. A zone <code>isZone</code> rejects stops the program with a runtime error, as an index out of bounds does: check a zone from outside the program with <code>isZone</code> first.</p>
+
+<pre><code>let at: long = 1815652800                  // 2027-07-15T12:00:00Z
+time.offset("Europe/London", at)           // 3600
+time.offset("America/New_York", at)        // -14400
+time.offset("Asia/Kolkata", at)            // 19800
+time.isZone("Mars/Base")                   // false</code></pre>
+<p>Every zone but <code>"UTC"</code> needs the zone database. Debian images, <code>-slim</code> ones included, have it; <code>ubuntu</code> and <code>alpine</code> images need <code>tzdata</code> installed.</p>
 
 <h3>Examples</h3>
 <pre><code>import "time"

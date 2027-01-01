@@ -369,6 +369,7 @@ CMD ["app"]</code></pre>
 </div>
 <p>A project with a <code>dex.mod</code> needs its libraries fetched first: add <code>RUN dex mod download</code> before the build. Without a <code>dex.mod</code> that command fails, so leave it out.</p>
 <p>The runtime image must be the same Debian release the dex image is built on (13, "trixie"), because the binary links against that release's libraries.</p>
+<p>A program that uses <code>time.offset</code> with a named zone also needs the zone database, which Debian's <code>tzdata</code> package provides and <code>debian:trixie-slim</code> already has.</p>
 <p>The binary links only the libraries for the modules it imports. A program using nothing beyond <code>fmt</code> needs libc alone, so the <code>apt-get</code> line can go. To see exactly what one needs: <code>docker run --rm -v "$(pwd):/workspace" --entrypoint ldd ensamuel7/dexlang build/main</code>.</p>
 <p><code>latest</code> follows each release. For a build that must not change under you, pin a version instead: the image tags are listed on <a href="https://hub.docker.com/r/ensamuel7/dexlang/tags">Docker Hub</a>, and every release is on the <a onclick="show('versions')" style="cursor:pointer">Versions</a> page.</p>
 
@@ -2769,6 +2770,23 @@ fn main(): void {
 let iso: string = time.isoNow()                     // "2025-01-15T10:30:00Z"
 let formatted: string = time.format(ts, "iso8601")  // ISO 8601
 let custom: string = time.format(ts, "%Y-%m-%d")    // "2025-01-15"</code></pre>
+
+<h3>Time Zones</h3>
+
+<h4>isZone</h4>
+<div class="func-card"><div class="sig"><span class="module">time</span>.isZone(<span class="ptype">zone: string</span>) <span class="ret">-&gt; bool</span></div></div>
+<p>Whether <code>zone</code> is <code>"UTC"</code> or a name the zone database has a file for, spelled exactly, such as <code>"Europe/London"</code>. False for a name with <code>..</code> or a leading <code>/</code>.</p>
+
+<h4>offset</h4>
+<div class="func-card"><div class="sig"><span class="module">time</span>.offset(<span class="ptype">zone: string, at: long</span>) <span class="ret">-&gt; long</span></div></div>
+<p>Seconds east of UTC that <code>zone</code> keeps at the Unix instant <code>at</code>, daylight saving included. It reads the zone's TZif file from <code>/usr/share/zoneinfo</code> (or <code>$TZDIR</code>) once and caches it, never touching the process's <code>TZ</code>, so it is safe on any thread. A zone <code>isZone</code> rejects stops the program with a runtime error, as an index out of bounds does: check a zone from outside the program with <code>isZone</code> first.</p>
+
+<pre><code>let at: long = 1815652800                  // 2027-07-15T12:00:00Z
+time.offset("Europe/London", at)           // 3600
+time.offset("America/New_York", at)        // -14400
+time.offset("Asia/Kolkata", at)            // 19800
+time.isZone("Mars/Base")                   // false</code></pre>
+<p>Every zone but <code>"UTC"</code> needs the zone database. Debian images, <code>-slim</code> ones included, have it; <code>ubuntu</code> and <code>alpine</code> images need <code>tzdata</code> installed.</p>
 
 <h3>Examples</h3>
 <pre><code>import "time"

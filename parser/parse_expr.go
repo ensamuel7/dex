@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -240,6 +241,9 @@ func (p *Parser) parsePostfix(base ast.Expr, pos ast.Pos) (ast.Expr, error) {
 }
 
 func (p *Parser) parsePrimary() (ast.Expr, error) {
+	if p.typeKeywordCallAt(p.pos) {
+		p.tokens[p.pos].Kind = token.TokenIdent // a call to a function named int
+	}
 	tok := p.current()
 	pos := p.nodePos()
 
@@ -255,6 +259,9 @@ func (p *Parser) parsePrimary() (ast.Expr, error) {
 	case token.TokenFloat:
 		p.advance()
 		val, err := strconv.ParseFloat(tok.Value, 64)
+		if errors.Is(err, strconv.ErrRange) || (err == nil && val == 0 && !zeroMantissa(tok.Value)) {
+			return nil, p.errorf("float literal %s is out of range for a double", tok.Value)
+		}
 		if err != nil {
 			return nil, p.errorf("invalid float literal: %s", tok.Value)
 		}
@@ -1072,4 +1079,13 @@ func (p *Parser) parseStructLitFields() ([]string, []ast.Expr, error) {
 		return nil, nil, err
 	}
 	return fieldNames, fieldValues, nil
+}
+
+// zeroMantissa reports whether a float literal's digits before any exponent
+// are all zero. ParseFloat reports an overflow but rounds an underflow to
+// zero, and 1e-400 reading as 0 is as much a different number as 1e400
+// reading as +Inf, so a literal that parses to zero must be written as zero.
+func zeroMantissa(lit string) bool {
+	mantissa, _, _ := strings.Cut(strings.ToLower(lit), "e")
+	return !strings.ContainsAny(mantissa, "123456789")
 }

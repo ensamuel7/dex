@@ -420,10 +420,6 @@ func (g *Generator) genStmtInner(out *strings.Builder, stmt ast.Stmt, indent int
 			body.WriteString(fmt.Sprintf("%s = %s(%s, ", target, fn, target))
 			g.genExpr(&body, s.Value)
 			body.WriteString(");\n")
-		} else if t == ast.TypeDouble && s.Op == ast.BinDiv {
-			body.WriteString(fmt.Sprintf("%s %s= dex_check_nonzero_double(", target, g.cBinOp(s.Op)))
-			g.genExpr(&body, s.Value)
-			body.WriteString(");\n")
 		} else {
 			body.WriteString(fmt.Sprintf("%s %s= ", target, g.cBinOp(s.Op)))
 			g.genExpr(&body, s.Value)

@@ -288,12 +288,12 @@ func (g *Generator) routeAdapter(fnType, respType, reqType ast.Type, takesReq bo
 		switch retType {
 		case ast.TypeLong:
 			spec = "%ld"
-		case ast.TypeDouble:
-			spec = "%f"
 		}
 		w.WriteString(fmt.Sprintf("    %s _val = %s;\n", g.cType(retType), call))
 		w.WriteString("    char _buf[64];\n")
-		if retType == ast.TypeBool {
+		if retType == ast.TypeDouble {
+			w.WriteString("    dex_fmt_double(_buf, sizeof(_buf), _val);\n")
+		} else if retType == ast.TypeBool {
 			w.WriteString("    snprintf(_buf, sizeof(_buf), \"%s\", _val ? \"true\" : \"false\");\n")
 		} else {
 			w.WriteString(fmt.Sprintf("    snprintf(_buf, sizeof(_buf), \"%s\", _val);\n", spec))

@@ -760,12 +760,16 @@ func (g *Generator) intDivFunc(op ast.BinOp, t ast.Type) string {
 	return ""
 }
 
+// nonzeroCheckFunc names the check a divisor of type t goes through, or ""
+// for a double: IEEE 754 defines x / 0.0 as an infinity and 0.0 / 0.0 as NaN,
+// which Go, Rust, Java and C# all give, and stopping there left a program no
+// way to make either.
 func (g *Generator) nonzeroCheckFunc(t ast.Type) string {
 	switch t {
 	case ast.TypeLong:
 		return "dex_check_nonzero_long"
 	case ast.TypeDouble:
-		return "dex_check_nonzero_double"
+		return ""
 	default:
 		return "dex_check_nonzero_int"
 	}

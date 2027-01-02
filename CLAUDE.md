@@ -333,8 +333,8 @@ MSan looks for.
   saturate; `atoi` on an out-of-range string is undefined.
 
 `core.c` is emitted into every program, ahead of every other runtime file. It
-holds the stack-overflow handler, the parse helpers, and `dex_xmalloc` and its
-siblings, which every stdlib allocation goes through: out of memory is fatal
+holds the stack-overflow handler, the parse helpers, `dex_fmt_double` (below),
+and `dex_xmalloc` and its siblings, which every stdlib allocation goes through: out of memory is fatal
 with the same message `dex_obj_alloc` gives. The stack guard records each
 thread's stack top and size — `main` from `RLIMIT_STACK`, a pool worker from
 the default attribute — and its alternate stack is static or in the worker's
@@ -345,6 +345,64 @@ handlers.
 An external function whose handle return is declared without `?` goes through
 `dex_handle_require`, so a NULL stops the program at the call that produced it
 rather than at the next C function to receive it.
+
+## A double's text reads back as the same double
+
+Every place a double becomes text — `str.fromDouble`, interpolation and
+`as string` (`dex_sb_append_double`), `fmt.print` of a double or of one inside an
+array or struct (`dex_print_double`), `json.encode` of a struct field or array,
+reflection's getters, an http handler returning a double, a Postgres parameter,
+a BSON double — goes through `dex_fmt_double` in `core.c`: `%.15g`, else
+`%.16g`, else `%.17g`, the first that `strtod` reads back exactly. Fifteen
+digits always read back as what they say, so a double with a shorter form gets
+it (`%g` drops trailing zeros), and seventeen always identify the double. It was
+`%g`, six digits, so `0.1 + 0.2` and `123456.789` came back as other numbers,
+and `fmt.println` used `%f`. A non-finite value is `NaN`, `+Inf` or `-Inf`;
+JSON writes it `null`, and Postgres gets its own `Infinity` spelling. A new site
+formatting a double must use it, and `DEX_DOUBLE_TEXT` (32) is enough room.
+
+A double *literal* reaches C through `cDouble` (`gen_litpool.go`): Go's
+shortest digits, with `.0` added when they would read as an int. Go's `%g`
+wrote `3.0` as `3`, so `3.0 / 2.0` was C integer division wherever the divisor
+was not wrapped in a call — which the divisor check below used to hide.
+
+Double division follows IEEE 754: `1.0 / 0.0` is `+Inf` and `0.0 / 0.0` NaN,
+as in Go, Rust and Java, so `nonzeroCheckFunc` returns nothing for a double and
+`/` and `/=` are plain C. `math.inf`, `math.nan`, `math.isNaN` and
+`math.isFinite` make and test the values. Integer division by zero still stops
+the program. Nothing may compile with `-ffast-math` or `-ffinite-math-only`,
+which would make `isnan` and `isfinite` constant.
+
+A number literal may take an exponent (`1e21`, `2.5E-3`), which makes it a
+double; `1e` with no digits is a lexer error, since a number is never followed
+by a letter in valid code. A literal that overflows, or underflows to zero
+from nonzero digits (`zeroMantissa`), is a parse error: ParseFloat reports the
+first and silently rounds the second.
+
+## A function may be named after a primitive type
+
+`fn int(...)` and a call `int(...)` parse because `typeKeywordCallAt` reads
+`int`, `long`, `double`, `bool`, `string` or `char` directly before `(` as a
+name, in a declaration (`parseFunctionDecl`) and in an expression
+(`parsePrimary`, which retags the token as an identifier). Nothing else gives
+that form a meaning — a conversion is `num.toInt(x)` — so a module's builder can
+start `log.int(..)` and continue with its method `.int(..)`. Other keywords stay
+refused, since `if (x)` already means something, and an undefined `int(x)` says
+where the conversion is (`typeConversions`). The names reach C prefixed or as
+ordinary identifiers and compile: C's keywords are only a problem for a
+variable, which `cReservedWords` still refuses.
+
+## time.nowNs on macOS
+
+`dex_time_now_ns` reads `CLOCK_MONOTONIC_RAW` on macOS (`DEX_NS_CLOCK`), whose
+`CLOCK_MONOTONIC` moves in 1 µs steps: two readings a few hundred nanoseconds
+apart were equal, and a metrics library timed sub-microsecond handlers as 0.
+The RAW clock ticks with the hardware counter (41.67 ns on Apple silicon, what
+Go reads through `mach_absolute_time`), keeps counting through sleep as
+`CLOCK_MONOTONIC` does, and costs 15 ns a read rather than 21. Linux keeps
+`CLOCK_MONOTONIC`, already nanosecond and, unlike its RAW clock, slewed by NTP.
+`time.now` and `time.nowNs` are monotonic, for intervals; the docs called them
+Unix timestamps, which `time.unixNow` is.
 
 ## Green threads (experimental, `DEX_GREEN=1`)
 
@@ -468,7 +526,9 @@ never captured `mw` and compiled to a call to a C function of that name.
 
 The lexer decodes a string or char literal into `Token.Value` and keeps its
 source text, between the delimiters, in `Token.Raw`; each part of an
-interpolated string has its own. `literalText` in `format/format.go` prints
+interpolated string has its own. A number keeps its source text there too, so
+`1_000_000` and `2.5E-3` are printed as written: the formatter printed `Value`,
+which has the underscores removed. `literalText` in `format/format.go` prints
 `Raw`, so `"\u{e9}"` stays `"\u{e9}"` rather than becoming `"é"`, falling back
 to re-escaping `Value` for a token with no source text. A literal newline, tab
 or carriage return in `Raw` is still written as its escape, which line-ending

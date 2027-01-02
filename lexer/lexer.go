@@ -369,18 +369,42 @@ func (l *Lexer) Tokenize() ([]token.Token, error) {
 			for l.pos < len(l.source) && (unicode.IsDigit(l.source[l.pos]) || l.source[l.pos] == '_') {
 				l.advance()
 			}
+			isFloat := false
 			// Check for decimal point (float literal)
 			if l.pos < len(l.source) && l.source[l.pos] == '.' && l.pos+1 < len(l.source) && unicode.IsDigit(l.source[l.pos+1]) {
+				isFloat = true
 				l.advance() // consume '.'
 				for l.pos < len(l.source) && (unicode.IsDigit(l.source[l.pos]) || l.source[l.pos] == '_') {
 					l.advance()
 				}
-				value := strings.ReplaceAll(string(l.source[start:l.pos]), "_", "")
-				tokens = append(tokens, token.Token{Kind: token.TokenFloat, Value: value, File: l.file, Line: startLine, Col: startCol})
+			}
+			// An exponent, 1e21 or 2.5E-3, makes the literal a double. A
+			// number is never followed directly by a letter in valid code,
+			// so an e with no digits after it is a malformed literal rather
+			// than a number and then the name e.
+			if l.pos < len(l.source) && (l.source[l.pos] == 'e' || l.source[l.pos] == 'E') {
+				at := l.pos + 1
+				if at < len(l.source) && (l.source[at] == '+' || l.source[at] == '-') {
+					at++
+				}
+				if at >= len(l.source) || !unicode.IsDigit(l.source[at]) {
+					return nil, fmt.Errorf("%s%d:%d: an exponent needs digits: %s", l.errPrefix(), startLine, startCol, string(l.source[start:min(at, len(l.source))]))
+				}
+				for l.pos < at {
+					l.advance()
+				}
+				for l.pos < len(l.source) && (unicode.IsDigit(l.source[l.pos]) || l.source[l.pos] == '_') {
+					l.advance()
+				}
+				isFloat = true
+			}
+			raw := string(l.source[start:l.pos])
+			value := strings.ReplaceAll(raw, "_", "")
+			if isFloat {
+				tokens = append(tokens, token.Token{Kind: token.TokenFloat, Value: value, Raw: raw, File: l.file, Line: startLine, Col: startCol})
 				continue
 			}
-			value := strings.ReplaceAll(string(l.source[start:l.pos]), "_", "")
-			tokens = append(tokens, token.Token{Kind: token.TokenInt, Value: value, File: l.file, Line: startLine, Col: startCol})
+			tokens = append(tokens, token.Token{Kind: token.TokenInt, Value: value, Raw: raw, File: l.file, Line: startLine, Col: startCol})
 			continue
 		}
 

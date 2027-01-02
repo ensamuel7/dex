@@ -49,14 +49,18 @@ func (g *Generator) genExprNoParen(out *strings.Builder, expr ast.Expr) {
 			}
 			g.genExpr(out, e.Left)
 			out.WriteString(fmt.Sprintf(" %s ", g.cBinOp(e.Op)))
+			check := ""
 			if e.Op == ast.BinDiv || e.Op == ast.BinMod {
-				out.WriteString(g.nonzeroCheckFunc(widerType) + "(")
+				check = g.nonzeroCheckFunc(widerType)
+			}
+			if check != "" {
+				out.WriteString(check + "(")
 			}
 			if e.RightType != widerType {
 				out.WriteString(fmt.Sprintf("(%s)", castType))
 			}
 			g.genExpr(out, e.Right)
-			if e.Op == ast.BinDiv || e.Op == ast.BinMod {
+			if check != "" {
 				out.WriteString(")")
 			}
 			return
@@ -71,9 +75,8 @@ func (g *Generator) genExprNoParen(out *strings.Builder, expr ast.Expr) {
 		}
 		g.genExpr(out, e.Left)
 		out.WriteString(fmt.Sprintf(" %s ", g.cBinOp(e.Op)))
-		if e.Op == ast.BinDiv || e.Op == ast.BinMod {
-			rightType := g.typeOfExpr(e.Right)
-			out.WriteString(g.nonzeroCheckFunc(rightType) + "(")
+		if check := g.nonzeroCheckFunc(g.typeOfExpr(e.Right)); (e.Op == ast.BinDiv || e.Op == ast.BinMod) && check != "" {
+			out.WriteString(check + "(")
 			g.genExpr(out, e.Right)
 			out.WriteString(")")
 		} else {
@@ -647,7 +650,7 @@ func (g *Generator) genPrintElem(out *strings.Builder, cExpr string, typ ast.Typ
 	case ast.TypeLong:
 		out.WriteString(fmt.Sprintf("printf(\"%%ld\", %s)", cExpr))
 	case ast.TypeDouble:
-		out.WriteString(fmt.Sprintf("printf(\"%%f\", %s)", cExpr))
+		out.WriteString(fmt.Sprintf("dex_print_double(%s, 0)", cExpr))
 	case ast.TypeString:
 		out.WriteString(fmt.Sprintf("printf(\"%%s\", (%s) ? (%s)->data : \"\")", cExpr, cExpr))
 	case ast.TypeBool:

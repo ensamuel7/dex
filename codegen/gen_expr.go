@@ -43,7 +43,7 @@ func (g *Generator) genExpr(out *strings.Builder, expr ast.Expr) {
 		}
 
 	case *ast.FloatLit:
-		out.WriteString(fmt.Sprintf("%g", e.Value))
+		out.WriteString(cDouble(e.Value))
 
 	case *ast.BoolLit:
 		if e.Value {
@@ -131,14 +131,18 @@ func (g *Generator) genExpr(out *strings.Builder, expr ast.Expr) {
 			}
 			g.genExpr(out, e.Left)
 			out.WriteString(fmt.Sprintf(" %s ", g.cBinOp(e.Op)))
+			check := ""
 			if e.Op == ast.BinDiv || e.Op == ast.BinMod {
-				out.WriteString(g.nonzeroCheckFunc(widerType) + "(")
+				check = g.nonzeroCheckFunc(widerType)
+			}
+			if check != "" {
+				out.WriteString(check + "(")
 			}
 			if e.RightType != widerType {
 				out.WriteString(fmt.Sprintf("(%s)", castType))
 			}
 			g.genExpr(out, e.Right)
-			if e.Op == ast.BinDiv || e.Op == ast.BinMod {
+			if check != "" {
 				out.WriteString(")")
 			}
 			out.WriteString(")")
@@ -156,9 +160,8 @@ func (g *Generator) genExpr(out *strings.Builder, expr ast.Expr) {
 		out.WriteString("(")
 		g.genExpr(out, e.Left)
 		out.WriteString(fmt.Sprintf(" %s ", g.cBinOp(e.Op)))
-		if e.Op == ast.BinDiv || e.Op == ast.BinMod {
-			rightType := g.typeOfExpr(e.Right)
-			out.WriteString(g.nonzeroCheckFunc(rightType) + "(")
+		if check := g.nonzeroCheckFunc(g.typeOfExpr(e.Right)); (e.Op == ast.BinDiv || e.Op == ast.BinMod) && check != "" {
+			out.WriteString(check + "(")
 			g.genExpr(out, e.Right)
 			out.WriteString(")")
 		} else {

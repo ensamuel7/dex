@@ -2,6 +2,8 @@ package codegen
 
 import (
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -119,4 +121,25 @@ func cQuote(s string) string {
 	}
 	b.WriteByte('"')
 	return b.String()
+}
+
+// cDouble writes a double literal as C reads it back exactly: the shortest
+// digits, and always a double, never an int. Go's %g wrote 3.0 as 3, which C
+// reads as an int, so 3.0 / 2.0 would be integer division wherever the
+// operands reach C's / directly. A value the lexer cannot produce, an
+// infinity or a NaN, is written through the compiler's builtins.
+func cDouble(v float64) string {
+	switch {
+	case math.IsNaN(v):
+		return "__builtin_nan(\"\")"
+	case math.IsInf(v, 1):
+		return "__builtin_inf()"
+	case math.IsInf(v, -1):
+		return "(-__builtin_inf())"
+	}
+	s := strconv.FormatFloat(v, 'g', -1, 64)
+	if !strings.ContainsAny(s, ".en") {
+		s += ".0"
+	}
+	return s
 }

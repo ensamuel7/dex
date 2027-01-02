@@ -1348,7 +1348,7 @@ const char* dex_db_col_str(int rows, int col) {
         } else if (BSON_ITER_HOLDS_INT64(&iter)) {
             snprintf(buf, sizeof(buf), "%lld", (long long)bson_iter_int64(&iter));
         } else if (BSON_ITER_HOLDS_DOUBLE(&iter)) {
-            snprintf(buf, sizeof(buf), "%g", bson_iter_double(&iter));
+            dex_fmt_double(buf, sizeof(buf), bson_iter_double(&iter));
         } else if (BSON_ITER_HOLDS_BOOL(&iter)) {
             snprintf(buf, sizeof(buf), "%s", bson_iter_bool(&iter) ? "true" : "false");
         } else if (BSON_ITER_HOLDS_OID(&iter)) {
@@ -1414,7 +1414,7 @@ DexString* dex_db_col_dexstr(int rows, int col) {
         } else if (BSON_ITER_HOLDS_INT64(&iter)) {
             snprintf(buf, sizeof(buf), "%lld", (long long)bson_iter_int64(&iter));
         } else if (BSON_ITER_HOLDS_DOUBLE(&iter)) {
-            snprintf(buf, sizeof(buf), "%g", bson_iter_double(&iter));
+            dex_fmt_double(buf, sizeof(buf), bson_iter_double(&iter));
         } else if (BSON_ITER_HOLDS_BOOL(&iter)) {
             snprintf(buf, sizeof(buf), "%s", bson_iter_bool(&iter) ? "true" : "false");
         } else if (BSON_ITER_HOLDS_OID(&iter)) {
@@ -1966,7 +1966,10 @@ void dex_db_bind_double(int stmt_id, int idx, double val) {
         int pidx = dex_db_pg_param_slot(s, idx);
         if (pidx < 0) return;
         char buf[64];
-        snprintf(buf, sizeof(buf), "%g", val);
+        /* Postgres spells the non-finite values its own way. */
+        if (val != val) snprintf(buf, sizeof(buf), "NaN");
+        else if (val - val != 0) snprintf(buf, sizeof(buf), val > 0 ? "Infinity" : "-Infinity");
+        else dex_fmt_double(buf, sizeof(buf), val);
         free(s->pg_param_values[pidx]);
         s->pg_param_values[pidx] = dex_xstrdup(buf);
         s->pg_param_lengths[pidx] = (int)strlen(buf);

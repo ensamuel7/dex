@@ -2951,3 +2951,10 @@ fn main(): void {
 }
 `)
 }
+
+// int(x) parses as a call, since a function may be named int; with no such
+// function the error says where the conversion is.
+func TestTypeNamedCallPointsAtTheConversion(t *testing.T) {
+	mustFail(t, `fn main(): void { let x: int = int(3.5) }`, "a conversion to int is num.toInt(x)")
+	mustFail(t, `fn main(): void { let s: string = string(3) }`, "a conversion to string is x as string")
+}

@@ -361,7 +361,7 @@ func (g *Generator) emitReflectShow(out *strings.Builder, sd ast.StructDef, cTyp
 		case f.Type == ast.TypeLong:
 			out.WriteString(fmt.Sprintf("        case %d: snprintf(buf, sizeof(buf), \"%%ld\", s->%s); return dex_string_from_lit(buf);\n", i, f.Name))
 		case f.Type == ast.TypeDouble:
-			out.WriteString(fmt.Sprintf("        case %d: snprintf(buf, sizeof(buf), \"%%g\", s->%s); return dex_string_from_lit(buf);\n", i, f.Name))
+			out.WriteString(fmt.Sprintf("        case %d: dex_fmt_double(buf, sizeof(buf), s->%s); return dex_string_from_lit(buf);\n", i, f.Name))
 		case f.Type == ast.TypeBool:
 			out.WriteString(fmt.Sprintf("        case %d: return dex_string_from_lit(s->%s ? \"true\" : \"false\");\n", i, f.Name))
 		case f.Type == ast.TypeChar:
@@ -370,9 +370,11 @@ func (g *Generator) emitReflectShow(out *strings.Builder, sd ast.StructDef, cTyp
 			out.WriteString(fmt.Sprintf("        case %d: return s->%s ? (DexString*)dex_retained(s->%s) : dex_string_from_lit(\"\");\n", i, f.Name, f.Name))
 		case ast.IsOptionalType(f.Type) && ast.IsValueType(ast.OptionalInnerType(f.Type)) && ast.OptionalInnerType(f.Type) != ast.TypeChar:
 			// An absent optional reads as "", the way a field with no text form does.
-			format := map[ast.Type]string{ast.TypeInt: "%d", ast.TypeLong: "%ld", ast.TypeDouble: "%g"}[ast.OptionalInnerType(f.Type)]
+			format := map[ast.Type]string{ast.TypeInt: "%d", ast.TypeLong: "%ld"}[ast.OptionalInnerType(f.Type)]
 			if ast.OptionalInnerType(f.Type) == ast.TypeBool {
 				out.WriteString(fmt.Sprintf("        case %d: return dex_string_from_lit(!s->%s.has_value ? \"\" : s->%s.value ? \"true\" : \"false\");\n", i, f.Name, f.Name))
+			} else if ast.OptionalInnerType(f.Type) == ast.TypeDouble {
+				out.WriteString(fmt.Sprintf("        case %d: if (!s->%s.has_value) return dex_string_from_lit(\"\"); dex_fmt_double(buf, sizeof(buf), s->%s.value); return dex_string_from_lit(buf);\n", i, f.Name, f.Name))
 			} else if format != "" {
 				out.WriteString(fmt.Sprintf("        case %d: if (!s->%s.has_value) return dex_string_from_lit(\"\"); snprintf(buf, sizeof(buf), \"%s\", s->%s.value); return dex_string_from_lit(buf);\n", i, f.Name, format, f.Name))
 			}

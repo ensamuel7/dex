@@ -220,7 +220,14 @@ func (g *Generator) genCallExpr(out *strings.Builder, e *ast.CallExpr) {
 		case ast.TypeLong:
 			fmtStr = "%ld"
 		case ast.TypeDouble:
-			fmtStr = "%f"
+			out.WriteString("dex_print_double(")
+			g.genExpr(out, e.Args[0])
+			if newline {
+				out.WriteString(", 1)")
+			} else {
+				out.WriteString(", 0)")
+			}
+			return
 		case ast.TypeString:
 			out.WriteString(fmt.Sprintf("printf(\"%%s%s\", ", nl))
 			g.genBorrowed(out, e.Args[0])

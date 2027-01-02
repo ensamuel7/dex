@@ -102,11 +102,14 @@ const char* dex_json_set_double(const char* obj, const char* key, double val) {
     size_t need = olen + klen + 64;
     char* result = (char*)dex_xmalloc(need);
     if (!result) return obj;
+    char num[DEX_DOUBLE_TEXT];
+    if (val != val || val - val != 0) snprintf(num, sizeof(num), "null");
+    else dex_fmt_double(num, sizeof(num), val);
     if (olen == 2) {
-        snprintf(result, need, "{\"%s\": %g}", key, val);
+        snprintf(result, need, "{\"%s\": %s}", key, num);
     } else {
         memcpy(result, obj, olen - 1);
-        snprintf(result + olen - 1, need - (olen - 1), ", \"%s\": %g}", key, val);
+        snprintf(result + olen - 1, need - (olen - 1), ", \"%s\": %s}", key, num);
     }
     return result;
 }
@@ -473,7 +476,11 @@ const char* dex_json_encode_struct(void* data, int num_fields, DexStructFieldDes
             n = dex_json_write_num_field(buf + pos, fields[f].name, *(long*)(at));
             break;
         case 4: // double
-            n = snprintf(buf + pos, cap - pos, "\"%s\":%g", fields[f].name, *(double*)(at));
+            { double dv = *(double*)(at);
+              char num[DEX_DOUBLE_TEXT];
+              if (dv != dv || dv - dv != 0) snprintf(num, sizeof(num), "null");
+              else dex_fmt_double(num, sizeof(num), dv);
+              n = snprintf(buf + pos, cap - pos, "\"%s\":%s", fields[f].name, num); }
             break;
         case 6: // array — encoded by a codegen-supplied codec
         case 8: // json.Value — written as the document it holds
@@ -788,8 +795,9 @@ static inline void dex_jb_bool(DexJB* b, int v) {
 }
 
 static inline void dex_jb_double(DexJB* b, double v) {
-    dex_jb_need(b, 32);
-    b->len += (size_t)snprintf(b->p + b->len, 32, "%g", v);
+    if (v != v || v - v != 0) { dex_jb_raw(b, "null", 4); return; }
+    dex_jb_need(b, DEX_DOUBLE_TEXT);
+    b->len += (size_t)dex_fmt_double(b->p + b->len, DEX_DOUBLE_TEXT, v);
 }
 
 static inline int dex_jb_clean(const char* d, size_t n) {

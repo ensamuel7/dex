@@ -8,9 +8,22 @@ long dex_time_now() {
     return (long)ts.tv_sec * 1000L + (long)ts.tv_nsec / 1000000L;
 }
 
+/* macOS's CLOCK_MONOTONIC moves in steps of a microsecond, so two readings a
+ * few hundred nanoseconds apart are equal. CLOCK_MONOTONIC_RAW ticks with the
+ * hardware counter (41.67 ns on Apple silicon, what Go reads through
+ * mach_absolute_time), keeps counting while the machine sleeps as
+ * CLOCK_MONOTONIC does, and is cheaper to read. Linux's CLOCK_MONOTONIC is
+ * already nanosecond, and its RAW clock is not adjusted by NTP's slewing, so
+ * it keeps the adjusted one. */
+#ifdef __APPLE__
+#define DEX_NS_CLOCK CLOCK_MONOTONIC_RAW
+#else
+#define DEX_NS_CLOCK CLOCK_MONOTONIC
+#endif
+
 long dex_time_now_ns() {
     struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
+    clock_gettime(DEX_NS_CLOCK, &ts);
     return (long)ts.tv_sec * 1000000000L + (long)ts.tv_nsec;
 }
 

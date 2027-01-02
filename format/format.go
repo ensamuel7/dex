@@ -199,7 +199,13 @@ func render(t token.Token) string {
 		return "#[" + t.Value + "]"
 	case token.TokenComment:
 		return t.Value
-	case token.TokenIdent, token.TokenInt, token.TokenFloat:
+	case token.TokenInt, token.TokenFloat:
+		// As written: 1_000_000 keeps its underscores and 2.5E-3 its case.
+		if t.Raw != "" {
+			return t.Raw
+		}
+		return t.Value
+	case token.TokenIdent:
 		return t.Value
 	}
 	if t.Value != "" {

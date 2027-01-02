@@ -1066,7 +1066,7 @@ let s = "n=${n} name=${name} sum=${n + 1}"  // "n=7 name=dex sum=8"
 fmt.println("inline ${n}")</code></pre>
 <ul>
 <li>Any expression goes inside, not only a name &mdash; <code>${n + 1}</code>, <code>${arr[0]}</code>, <code>${describe(n)}</code>. A call inside an interpolation runs exactly once.</li>
-<li>Every primitive converts without a cast: <code>int</code>, <code>long</code>, <code>double</code>, <code>bool</code>, <code>char</code> and <code>string</code>. A <code>double</code> renders the way <code>%g</code> does, so <code>1.5</code> is <code>"1.5"</code>.</li>
+<li>Every primitive converts without a cast: <code>int</code>, <code>long</code>, <code>double</code>, <code>bool</code>, <code>char</code> and <code>string</code>. A <code>double</code> renders as the shortest text that reads back as the same double: <code>1.5</code> is <code>"1.5"</code>, <code>3.0</code> is <code>"3"</code> and <code>0.1 + 0.2</code> is <code>"0.30000000000000004"</code>.</li>
 <li>Any other type goes through the same conversion <code>as string</code> uses, so a struct renders as <code>Point{x: 1, y: 2}</code>.</li>
 <li>The parts are appended to a <code>StringBuilder</code> and built once, so a literal with several interpolations costs one allocation for the result rather than one per concatenation.</li>
 </ul>
@@ -2687,6 +2687,10 @@ let b: double = math.pow(x * 1.0, y * 1.0)  // multiply by 1.0 to widen to doubl
 <pre><code>let pi: double = math.pi()    // 3.14159...
 let euler: double = math.e()  // 2.71828...</code></pre>
 
+<h3>Infinity &amp; NaN</h3>
+<p>Double division follows IEEE 754: <code>1.0 / 0.0</code> is positive infinity and <code>0.0 / 0.0</code> is NaN. These make and test the values without a division. A NaN equals nothing, itself included.</p>
+{{template "funcref" (funcs "math" "inf" "nan" "isNaN" "isFinite")}}
+
 <h3>Trigonometric</h3>
 {{template "funcref" (funcs "math" "sin" "cos" "tan" "asin" "acos" "atan")}}
 
@@ -2726,11 +2730,11 @@ fn main(): void {
 
 <h4>now</h4>
 <div class="func-card"><div class="sig"><span class="module">time</span>.now() <span class="ret">-&gt; long</span></div></div>
-<p>Return the current Unix timestamp in seconds.</p>
+<p>Milliseconds on a monotonic clock, for measuring intervals. It is not a date: <code>time.unixNow()</code> is.</p>
 
 <h4>nowNs</h4>
 <div class="func-card"><div class="sig"><span class="module">time</span>.nowNs() <span class="ret">-&gt; long</span></div></div>
-<p>Return the current Unix timestamp in nanoseconds. Useful for high-resolution timing.</p>
+<p>Nanoseconds on a monotonic clock, for high-resolution timing. It is not a date. It ticks in nanoseconds on Linux and every 41.67 ns on Apple silicon.</p>
 
 <h3>Sleeping</h3>
 

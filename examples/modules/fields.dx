@@ -1,0 +1,31 @@
+// A module whose builder chain starts with a function named like a type and
+// continues with the method of the same name: fields.int("a", 1).int("b", 2).
+struct Fields {
+    parts: string[]
+
+    fn int(key: string, v: int): Fields {
+        let out = Fields { parts: self.parts }
+        out.parts.push("${key}=${v}")
+        return out
+    }
+
+    fn double(key: string, v: double): Fields {
+        let out = Fields { parts: self.parts }
+        out.parts.push("${key}=${v}")
+        return out
+    }
+}
+
+fn int(key: string, v: int): Fields {
+    let f = Fields { parts: [] }
+    return f.int(key, v)
+}
+
+fn double(key: string, v: double): Fields {
+    let f = Fields { parts: [] }
+    return f.double(key, v)
+}
+
+fn pair(key: string): Fields {
+    return int(key, 1).int(key, 2)
+}

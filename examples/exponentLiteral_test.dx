@@ -1,0 +1,14 @@
+// A number with an exponent is a double: 1e21, 2.5e-3, 6.02E+23.
+fn main(): void {
+    let big: double = 1e21
+    let small: double = 2.5e-3
+    let avogadro: double = 6.02E+23
+    let grouped: double = 1.5e1_0
+    assert(big == 1000000000000000000000.0)
+    assert(small == 0.0025)
+    assert(avogadro > 6.0e23 && avogadro < 6.1e23)
+    assert(grouped == 15000000000.0)
+    assert(1e3 == 1000.0)
+    assert(5e-324 > 0.0)
+    assert(-1e-3 == -0.001)
+}

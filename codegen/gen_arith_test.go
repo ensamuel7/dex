@@ -12,7 +12,7 @@ func TestCodegenPromotedTypeNotLeftOperand(t *testing.T) {
 		let d: double = 2.5
 		fmt.println(2 * d)
 	}`)
-	assertContains(t, out, `printf("%f\n"`)
+	assertContains(t, out, `dex_print_double(((double)2 * d), 1)`)
 }
 
 func TestCodegenPromotedLongFromLiteralOnTheLeft(t *testing.T) {

@@ -783,7 +783,9 @@ static char* dex_arr_encode_struct(void* elem, int num_fields, DexStructFieldDes
             vraw = numbuf;
             break;
         case 4: // double
-            snprintf(numbuf, sizeof(numbuf), "%g", *(double*)((char*)elem + fields[f].offset));
+            { double dv = *(double*)((char*)elem + fields[f].offset);
+              if (dv != dv || dv - dv != 0) snprintf(numbuf, sizeof(numbuf), "null");
+              else dex_fmt_double(numbuf, sizeof(numbuf), dv); }
             vraw = numbuf;
             break;
         case 5: // nested struct
@@ -989,7 +991,9 @@ const char* dex_json_stringify_double(DexArrayDouble* a) {
     buf[pos++] = '[';
     for (int i = 0; i < a->len; i++) {
         if (i > 0) { buf[pos++] = ','; }
-        int n = snprintf(buf + pos, cap - pos, "%g", a->data[i]);
+        double dv = a->data[i];
+        int n = (dv != dv || dv - dv != 0) ? snprintf(buf + pos, cap - pos, "null")
+                                           : dex_fmt_double(buf + pos, cap - pos, dv);
         pos += n;
         if ((size_t)pos + 64 > cap) {
             cap *= 2;

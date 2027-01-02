@@ -114,7 +114,9 @@ type Token struct {
 	File  string
 	Line  int
 	Col   int
-	Raw   string
+	// Raw is the source text of a string or char literal between its
+	// delimiters, and of a number literal, for the formatter to print as written.
+	Raw string
 }
 
 func (k TokenKind) String() string {

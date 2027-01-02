@@ -35,7 +35,7 @@ func init() {
 				ReturnType: ast.TypeString,
 				CName:      "dex_str_fromDouble",
 				RawReturn:  true,
-				Doc:        "Convert a double to its string representation.",
+				Doc:        "Convert a double to the shortest text that reads back as the same double: 0.1 + 0.2 is \"0.30000000000000004\", 3.0 is \"3\".",
 			},
 			"fromBool": {
 				Params:     []ast.Type{ast.TypeBool},

@@ -817,7 +817,7 @@ func constInitializer(expr ast.Expr) (string, bool) {
 	case *ast.IntLit:
 		return fmt.Sprintf("%d", e.Value), true
 	case *ast.FloatLit:
-		return fmt.Sprintf("%g", e.Value), true
+		return cDouble(e.Value), true
 	case *ast.BoolLit:
 		if e.Value {
 			return "1", true

@@ -75,7 +75,7 @@ fn main(): void {
 
 func TestKeywordNamesRefusedOutsideMembers(t *testing.T) {
 	for name, src := range map[string]string{
-		"top-level function": "fn string(): int { return 1 }",
+		"top-level function": "fn default(): int { return 1 }",
 		"variable":           "fn main(): void {\n\tlet string = 1\n}",
 		"field":              "struct S {\n\tdefault: int\n}",
 		"parameter":          "fn f(int: int): int { return 1 }",
@@ -101,6 +101,56 @@ func TestIsWordKeyword(t *testing.T) {
 	for _, kind := range []token.TokenKind{token.TokenIdent, token.TokenDot, token.TokenLParen, token.TokenString, token.TokenEOF} {
 		if token.IsWordKeyword(kind) {
 			t.Errorf("%v is not a word keyword", kind)
+		}
+	}
+}
+
+// A primitive type's keyword may name a function, as it may a method, since
+// int(...) has no other meaning: a module's chain can start with log.int(...)
+// and continue with the method of the same name.
+func TestTypeKeywordNamesAFunction(t *testing.T) {
+	prog := parse(t, "fn int(k: string, v: int): string { return k }\n"+
+		"fn double(): double { return 0.5 }\n"+
+		"fn main(): void {\n\tlet s = int(\"k\", 1)\n\tlet d = double()\n}")
+	if prog.Functions[0].Name != "int" || prog.Functions[1].Name != "double" {
+		t.Fatalf("names = %q, %q", prog.Functions[0].Name, prog.Functions[1].Name)
+	}
+	for i, want := range []string{"int", "double"} {
+		let, ok := prog.Functions[2].Body[i].(*ast.LetStmt)
+		if !ok {
+			t.Fatalf("statement %d is %T", i, prog.Functions[2].Body[i])
+		}
+		call, ok := let.Value.(*ast.CallExpr)
+		if !ok || call.Name != want || call.Module != "" {
+			t.Errorf("statement %d value = %#v", i, let.Value)
+		}
+	}
+}
+
+// Only a type keyword directly before '(' reads as a name: a keyword that
+// already means something there, or a type keyword used as a type, does not.
+func TestTypeKeywordIsStillAType(t *testing.T) {
+	prog := parse(t, "fn f(x: int): int[] {\n\tlet a: int[] = [x]\n\treturn a\n}")
+	if len(prog.Functions) != 1 {
+		t.Fatalf("functions = %d", len(prog.Functions))
+	}
+	for _, src := range []string{"fn if(): int { return 1 }", "fn int: int { return 1 }"} {
+		if errs := parseErrs(t, src); len(errs) == 0 {
+			t.Errorf("%s: expected an error", src)
+		}
+	}
+}
+
+func TestFloatLiteralOutOfRange(t *testing.T) {
+	for _, lit := range []string{"1e400", "1e-400", "2.5e-999"} {
+		errs := parseErrs(t, "fn main(): void {\n\tlet d: double = "+lit+"\n}")
+		if len(errs) == 0 || !strings.Contains(errs[0].Error(), "out of range for a double") {
+			t.Errorf("%s: errors = %v", lit, errs)
+		}
+	}
+	for _, lit := range []string{"0e-400", "0.0e5", "5e-324", "1.7976931348623157e308"} {
+		if errs := parseErrs(t, "fn main(): void {\n\tlet d: double = "+lit+"\n}"); len(errs) > 0 {
+			t.Errorf("%s: %v", lit, errs[0])
 		}
 	}
 }

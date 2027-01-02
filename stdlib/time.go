@@ -22,13 +22,13 @@ func init() {
 				Params:     []ast.Type{},
 				ReturnType: ast.TypeLong,
 				CName:      "dex_time_now",
-				Doc:        "Return the current Unix timestamp in seconds.",
+				Doc:        "Milliseconds on a monotonic clock, for measuring intervals: not a date (time.unixNow is).",
 			},
 			"nowNs": {
 				Params:     []ast.Type{},
 				ReturnType: ast.TypeLong,
 				CName:      "dex_time_now_ns",
-				Doc:        "Return the current Unix timestamp in nanoseconds.",
+				Doc:        "Nanoseconds on a monotonic clock, for measuring intervals: not a date (time.unixNow is).",
 			},
 			"sleep": {
 				Params:     []ast.Type{ast.TypeInt},

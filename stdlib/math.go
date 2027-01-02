@@ -26,6 +26,34 @@ func init() {
 				CName:      "dex_math_e",
 				Doc:        "Return Euler's number (2.71828...).",
 			},
+			// IEEE 754's special values. Double division follows IEEE 754, so
+			// 1.0 / 0.0 is inf() as well; these name them without a division.
+			"inf": {
+				Params:     []ast.Type{},
+				ReturnType: ast.TypeDouble,
+				CName:      "dex_math_inf",
+				Doc:        "Return positive infinity; -math.inf() is negative infinity.",
+			},
+			"nan": {
+				Params:     []ast.Type{},
+				ReturnType: ast.TypeDouble,
+				CName:      "dex_math_nan",
+				Doc:        "Return NaN, the value 0.0 / 0.0 gives. NaN equals nothing, itself included: test for it with isNaN.",
+			},
+			"isNaN": {
+				Params:     []ast.Type{ast.TypeDouble},
+				ParamNames: []string{"x"},
+				ReturnType: ast.TypeBool,
+				CName:      "dex_math_is_nan",
+				Doc:        "Report whether x is NaN.",
+			},
+			"isFinite": {
+				Params:     []ast.Type{ast.TypeDouble},
+				ParamNames: []string{"x"},
+				ReturnType: ast.TypeBool,
+				CName:      "dex_math_is_finite",
+				Doc:        "Report whether x is neither an infinity nor NaN.",
+			},
 			// Trigonometric
 			"sin": {
 				Params:     []ast.Type{ast.TypeDouble},

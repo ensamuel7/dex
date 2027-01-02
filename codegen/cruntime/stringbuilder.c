@@ -78,7 +78,7 @@ static void dex_sb_append_int(DexStringBuilder* sb, int v) {
 
 static void dex_sb_append_double(DexStringBuilder* sb, double v) {
     char tmp[64];
-    int n = snprintf(tmp, sizeof(tmp), "%g", v);
+    int n = dex_fmt_double(tmp, sizeof(tmp), v);
     dex_sb_ensure(sb, n);
     memcpy(sb->buf + sb->len, tmp, n);
     sb->len += n;

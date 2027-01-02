@@ -1,4 +1,5 @@
 #include <signal.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -102,6 +103,33 @@ static int dex_parse_int(const char* s) {
 static double dex_parse_double(const char* s) {
     if (!s) return 0.0;
     return strtod(s, NULL);
+}
+
+/* The shortest text that reads back as the same double, as Go's
+ * strconv.FormatFloat(d, 'g', -1, 64) and Python's repr: 0.1 + 0.2 is
+ * 0.30000000000000004 and 0.1 is 0.1. Fifteen significant digits always read
+ * back as what they say, so a double that has a representation that short
+ * prints it at %.15g (which drops trailing zeros), and seventeen always read
+ * back as the double. A non-finite value is NaN, +Inf or -Inf, which
+ * dex_parse_double reads back. cap must be at least 32. */
+#define DEX_DOUBLE_TEXT 32
+static int dex_fmt_double(char* buf, size_t cap, double d) {
+    if (d != d) return snprintf(buf, cap, "NaN");
+    if (d - d != 0) return snprintf(buf, cap, d > 0 ? "+Inf" : "-Inf");
+    int n = snprintf(buf, cap, "%.15g", d);
+    if (strtod(buf, NULL) == d) return n;
+    n = snprintf(buf, cap, "%.16g", d);
+    if (strtod(buf, NULL) == d) return n;
+    return snprintf(buf, cap, "%.17g", d);
+}
+
+/* fmt.print and fmt.println of a double, and a double inside a printed array
+ * or struct: the same text as interpolation and str.fromDouble. */
+static void dex_print_double(double d, int newline) {
+    char buf[DEX_DOUBLE_TEXT];
+    dex_fmt_double(buf, sizeof(buf), d);
+    fputs(buf, stdout);
+    if (newline) putchar('\n');
 }
 
 static void dex_out_of_memory(void) {

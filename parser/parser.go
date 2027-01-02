@@ -915,6 +915,9 @@ func (p *Parser) parseFunctionDecl(method bool) (*ast.Function, error) {
 		if name, err = p.expectMemberName(); err == nil && name == "self" {
 			err = p.errorAt(tok, "'self' is reserved: it names the receiver inside a struct method and cannot be used as %s", "a function name")
 		}
+	} else if p.typeKeywordCallAt(p.pos) {
+		name = p.current().Value
+		p.advance()
 	} else {
 		name, err = p.expectDeclName("a function name")
 	}
@@ -1492,6 +1495,25 @@ func (p *Parser) expectMemberName() (string, error) {
 	}
 	p.advance()
 	return tok.Value, nil
+}
+
+// typeKeywordCallAt reports whether the token at i is a primitive type's
+// keyword followed by '(': fn int(key: string, v: int) declares a function
+// named int, and int("n", 3) calls one. Nothing else gives that form a meaning
+// (a conversion is num.toInt(x)), so a module's function can share a name with
+// the methods its chain continues with, log.int("n", 3).int("m", 4). Other
+// keywords stay refused as function names: if(x) and while(x) already mean
+// something.
+func (p *Parser) typeKeywordCallAt(i int) bool {
+	if i+1 >= len(p.tokens) || p.tokens[i+1].Kind != token.TokenLParen {
+		return false
+	}
+	switch p.tokens[i].Kind {
+	case token.TokenIntKw, token.TokenLong, token.TokenDouble, token.TokenBool,
+		token.TokenStringKw, token.TokenCharKw:
+		return true
+	}
+	return false
 }
 
 // isMemberNameAt reports whether the token at i could be read by

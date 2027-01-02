@@ -160,11 +160,17 @@ let b: int = 2
 |----------|------------------------------------|-----------------------|
 | `int`    | Signed integer                     | `0`, `42`, `-7`       |
 | `long`   | Signed long integer                | `0`, `1000000`        |
-| `double` | Double-precision floating point    | `3.14`, `0.5`, `1.0`  |
+| `double` | Double-precision floating point    | `3.14`, `0.5`, `1e21`, `2.5e-3` |
 | `char`   | Single character                   | `'A'`, `'z'`, `'\n'`  |
 | `bool`   | Boolean                            | `true`, `false`       |
 | `string` | String                             | `"hello"`, `"world"`  |
 | `void`   | No return value (functions only)   | —                     |
+
+A number literal may group its digits with underscores, `1_000_000`, and a
+literal with an exponent, `1e21`, `6.02E+23` or `2.5e-3`, is a `double`. A
+literal too large for a double, or too small to be anything but zero, such as
+`1e400` or `1e-400`, is a compile error rather than an infinity or a zero. The
+formatter prints a number as it was written.
 
 Two further heap types come from the standard library and are written with their
 module prefix: `StringBuilder` (see the StringBuilder section) and `json.Value`,
@@ -1371,8 +1377,13 @@ fmt.println("inline ${n}")
 - Any expression goes inside, not only a name: `${n + 1}`, `${arr[0]}`,
   `${describe(n)}`. A call inside an interpolation runs exactly once.
 - Every primitive converts without a cast — `int`, `long`, `double`, `bool`,
-  `char` and `string`. A `double` renders the way `%g` does, so `1.5` is
-  `"1.5"`.
+  `char` and `string`. A `double` renders as the shortest text that reads back
+  as the same double, as Go's `strconv.FormatFloat(d, 'g', -1, 64)` and
+  Python's `repr` do: `1.5` is `"1.5"`, `3.0` is `"3"`, `0.1 + 0.2` is
+  `"0.30000000000000004"`, and a very large or small one takes an exponent,
+  `"1e+21"`. An infinity is `"+Inf"` or `"-Inf"` and NaN is `"NaN"`, which
+  `str.toDouble` reads back. `str.fromDouble`, `fmt.print` and `as string`
+  give the same text.
 - Any other type goes through the same conversion `as string` uses, so a struct
   renders as `Point{x: 1, y: 2}`.
 - The parts are appended to a `StringBuilder` and built once, so a literal with
@@ -1767,11 +1778,29 @@ table.string("email").default("''")
 ```
 
 The name is only a name after a dot, so such a method is always called as
-`x.string(..)` or, inside another method, `self.string(..)`; a bare
-`string(..)` is still the keyword. `self` stays reserved, and top-level
-functions, fields, parameters and variables cannot take a keyword's name. In
+`x.string(..)` or, inside another method, `self.string(..)`. `self` stays
+reserved, and fields, parameters and variables cannot take a keyword's name. In
 C the method is emitted as `<Struct>_<name>` (`Blueprint_int`), so the name
 never reaches C on its own.
+
+A top-level function may be named after a primitive type — `int`, `long`,
+`double`, `bool`, `string` or `char` — because a type's keyword directly before
+`(` has no other meaning: a conversion is `num.toInt(x)`, not `int(x)`. That
+lets a module's builder start its chain with the name its methods continue
+with:
+
+```dex
+// log.dx
+fn int(key: string, v: int): Fields { ... }
+
+// main.dx
+log.int("status", 200).int("ms", 12)
+```
+
+A bare `int(x)` is then a call to that function, and with none declared the
+error says where the conversion is. Other keywords (`if`, `for`, `default`, …)
+still cannot name a top-level function, since `if (x)` already means
+something.
 
 ---
 
@@ -2245,9 +2274,12 @@ body-checking pass reaches it like any other function.
 
 #### Integer overflow and division
 
-`int` and `long` arithmetic wraps on overflow, in two's complement. Dividing by
-zero, with `/`, `%`, `/=` or `%=`, stops the program with
-`runtime error: division by zero`, for `double` as well as the integer types.
+`int` and `long` arithmetic wraps on overflow, in two's complement. Dividing an
+`int` or a `long` by zero, with `/`, `%`, `/=` or `%=`, stops the program with
+`runtime error: division by zero`. A `double` follows IEEE 754 instead, as in
+Go, Rust and Java: `1.0 / 0.0` is `+Inf`, `-1.0 / 0.0` is `-Inf` and
+`0.0 / 0.0` is `NaN`. `math.inf()`, `math.nan()`, `math.isNaN(x)` and
+`math.isFinite(x)` make and test them; a NaN equals nothing, itself included.
 The most negative value divided by `-1` is itself, and its remainder is `0`,
 the same as in Go: on x86 that division faults in C, and on arm64 it quietly
 produces the same answer, so Dex defines it rather than inheriting either.
@@ -3846,7 +3878,7 @@ Encode and decode JSON. The module has three functions — `json.encode`,
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `encode` | `encode(value: T \| T?): string` | Serialize a value to JSON text; an absent optional is `null` |
+| `encode` | `encode(value: T \| T?): string` | Serialize a value to JSON text; an absent optional is `null`, a double is its shortest exact text, and an infinity or NaN, which JSON cannot spell, is `null` |
 | `decode` | `decode(json: string \| json.Value): T` | Parse JSON into `json.Value`, a struct, or a struct array |
 | `of`     | `of(value: T \| T?): json.Value` | The value as a `json.Value`; an absent optional is null |
 
@@ -4421,6 +4453,10 @@ let val: double = math.pow(2.0, 10.0) // 1024.0
 |-----------|------------------------------------|------------------------------------|
 | `pi`      | `pi(): double`                     | Returns π (3.14159...)             |
 | `e`       | `e(): double`                      | Returns Euler's number (2.71828...) |
+| `inf`     | `inf(): double`                    | Positive infinity; `-math.inf()` is negative infinity |
+| `nan`     | `nan(): double`                    | NaN. It equals nothing, itself included, so test with `isNaN` |
+| `isNaN`   | `isNaN(x: double): bool`           | Whether `x` is NaN                 |
+| `isFinite`| `isFinite(x: double): bool`        | Whether `x` is neither an infinity nor NaN |
 | `sin`     | `sin(x: double): double`           | Sine                               |
 | `cos`     | `cos(x: double): double`           | Cosine                             |
 | `tan`     | `tan(x: double): double`           | Tangent                            |
@@ -4454,8 +4490,8 @@ let elapsed: long = time.now() - start
 
 | Function        | Signature                        | Description                                      |
 |-----------------|----------------------------------|--------------------------------------------------|
-| `now`           | `now(): long`                    | Current time in milliseconds                     |
-| `nowNs`         | `nowNs(): long`                  | Current time in nanoseconds                      |
+| `now`           | `now(): long`                    | Milliseconds on a monotonic clock, for measuring intervals; not a date (`unixNow` is) |
+| `nowNs`         | `nowNs(): long`                  | Nanoseconds on a monotonic clock, for measuring intervals; not a date. It ticks in nanoseconds on Linux and every 41.67 ns on Apple silicon |
 | `sleep`         | `sleep(ms: int): void`           | Sleep for specified milliseconds                 |
 | `setTimeout`    | `setTimeout(fn, ms: int): void`  | Call a function once after `ms` milliseconds     |
 | `setInterval`   | `setInterval(fn, ms: int): int`  | Call a function every `ms` milliseconds; returns timer ID |
@@ -5260,7 +5296,7 @@ let b: string = str.fromBool(true)    // "true"
 |--------------|------------------------------------|---------------------------------------|
 | `fromInt`    | `fromInt(n: int): string`          | Convert an integer to string          |
 | `fromLong`   | `fromLong(n: long): string`        | Convert a long to string              |
-| `fromDouble` | `fromDouble(d: double): string`    | Convert a double to string            |
+| `fromDouble` | `fromDouble(d: double): string`    | The shortest text that reads back as the same double: `"0.30000000000000004"`, `"3"`, `"1e+21"`, `"+Inf"`, `"NaN"` |
 | `fromBool`   | `fromBool(b: bool): string`        | Convert a boolean to `"true"`/`"false"` |
 | `toInt`      | `toInt(s: string): int`            | Parse a string as an integer          |
 | `toLong`     | `toLong(s: string): long`          | Parse a string as a long              |

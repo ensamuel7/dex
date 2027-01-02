@@ -23,11 +23,6 @@ static inline long dex_check_nonzero_long(long v) {
     return v;
 }
 
-static inline double dex_check_nonzero_double(double v) {
-    if (v == 0.0) { dex_panic("division by zero"); }
-    return v;
-}
-
 static inline int dex_div_int(int a, int b) {
     if (b == 0) { dex_panic("division by zero"); }
     return b == -1 ? -a : a / b;

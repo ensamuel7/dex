@@ -10,6 +10,23 @@ double dex_math_e() {
     return 2.71828182845904523536;
 }
 
+// IEEE 754's special values
+double dex_math_inf() {
+    return INFINITY;
+}
+
+double dex_math_nan() {
+    return NAN;
+}
+
+_Bool dex_math_is_nan(double x) {
+    return isnan(x);
+}
+
+_Bool dex_math_is_finite(double x) {
+    return isfinite(x);
+}
+
 // Trigonometric
 double dex_math_sin(double x) {
     return sin(x);

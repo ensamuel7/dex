@@ -31,7 +31,7 @@ static DexString* dex_str_fromLong(long n) {
 
 static DexString* dex_str_fromDouble(double d) {
     char buf[64];
-    int len = snprintf(buf, sizeof(buf), "%g", d);
+    int len = dex_fmt_double(buf, sizeof(buf), d);
     if (len < 0) len = 0;
     if ((size_t)len >= sizeof(buf)) len = (int)sizeof(buf) - 1;
     return dex_string_new(buf, (size_t)len);

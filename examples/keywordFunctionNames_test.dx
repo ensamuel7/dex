@@ -1,0 +1,33 @@
+// A function may be named after a primitive type, as a method may.
+import "num"
+import "modules/fields"
+
+fn long(x: int): long {
+    return num.toLong(x) * 2
+}
+
+fn string(n: int): string {
+    return "n${n}"
+}
+
+fn char(): char {
+    return 'c'
+}
+
+fn bool(b: bool): bool {
+    return !b
+}
+
+fn main(): void {
+    let f = fields.int("a", 1)
+        .int("b", 2)
+        .double("c", 0.5)
+    assert(f.parts.len() == 3)
+    assert(f.parts[0] == "a=1" && f.parts[2] == "c=0.5")
+    assert(fields.double("d", 2.5).parts[0] == "d=2.5")
+    assert(fields.pair("p").parts[1] == "p=2")
+    assert(long(21) == num.toLong(42))
+    assert(string(3) == "n3" && char() == 'c' && bool(false))
+    let n: int = num.toInt(3.7)
+    assert(n == 3)
+}

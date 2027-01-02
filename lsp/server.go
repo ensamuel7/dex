@@ -1001,6 +1001,9 @@ func tokenIndexAtPosition(tokens []token.Token, pos Position) int {
 		tLine := t.Line - 1
 		tCol := t.Col - 1
 		tokenLen := utf8.RuneCountInString(t.Value)
+		if (t.Kind == token.TokenInt || t.Kind == token.TokenFloat) && t.Raw != "" {
+			tokenLen = utf8.RuneCountInString(t.Raw) // 1_000 is five columns
+		}
 		// A string token's Col is its opening quote and its Value has none, so
 		// without the two quotes a click on the last character of an import
 		if t.Kind == token.TokenString {

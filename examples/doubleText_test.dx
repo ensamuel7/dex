@@ -1,0 +1,45 @@
+// A double turned into text is the shortest text that reads back as the same
+// double: str.fromDouble, interpolation, fmt.print and json.encode agree.
+import "str"
+import "json"
+import "math"
+
+struct Reading {
+    value: double
+}
+
+fn roundTrips(d: double): bool {
+    let text: string = str.fromDouble(d)
+    return str.toDouble(text) == d && "${d}" == text
+}
+
+fn main(): void {
+    let sum: double = 0.1 + 0.2
+    assert(str.fromDouble(sum) == "0.30000000000000004")
+    assert(str.fromDouble(0.1) == "0.1")
+    assert(str.fromDouble(123456.789) == "123456.789")
+    assert("${1.0 / 3.0}" == "0.3333333333333333")
+    assert(str.fromDouble(3.0) == "3")
+    assert(str.fromDouble(1.5) == "1.5")
+    assert(str.fromDouble(1000000.0) == "1000000")
+    assert(str.fromDouble(1e21) == "1e+21")
+    assert(str.fromDouble(-0.0) == "-0")
+    assert(str.fromDouble(math.inf()) == "+Inf")
+    assert(str.fromDouble(-math.inf()) == "-Inf")
+    assert(str.fromDouble(math.nan()) == "NaN")
+
+    let awkward: double[] =
+        [sum, 1.0 / 3.0, 2.0 / 3.0, 1e300, 5e-324, -0.0, 1.7976931348623157e308, 123456.789, 0.1, 100.0]
+    foreach (awkward as d) {
+        assert(roundTrips(d))
+    }
+
+    assert(str.toDouble(str.fromDouble(math.inf())) == math.inf())
+    assert(math.isNaN(str.toDouble(str.fromDouble(math.nan()))))
+
+    // A struct field and an array element encode the same digits; JSON has no
+    // infinity, so one is null.
+    assert(json.encode(Reading { value: sum }) == "{\"value\":0.30000000000000004}")
+    assert(json.encode(Reading { value: math.inf() }) == "{\"value\":null}")
+    assert("${awkward[1]}" == "0.3333333333333333")
+}

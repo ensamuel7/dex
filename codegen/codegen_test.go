@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -485,7 +486,7 @@ func TestCodegenFmtPrintLong(t *testing.T) {
 
 func TestCodegenFmtPrintDouble(t *testing.T) {
 	out := generate(t, `import "fmt" fn main(): void { fmt.println(3.14) }`)
-	assertContains(t, out, `printf("%f\n"`)
+	assertContains(t, out, `dex_print_double(3.14, 1)`)
 }
 
 func TestCodegenFmtPrintBool(t *testing.T) {
@@ -733,7 +734,7 @@ func TestCodegenLiteralAdaptsDiv(t *testing.T) {
 		let c: double = a / 3
 	}`)
 	assertContains(t, out, "(double)")
-	assertContains(t, out, "dex_check_nonzero_double(")
+	assertNotContains(t, out, "dex_check_nonzero_double")
 }
 
 func TestCodegenLiteralAdaptsMul(t *testing.T) {
@@ -1848,4 +1849,59 @@ fn main(): void {
 	assertContains(t, out, "dex_mod_long(b, b)")
 	assertContains(t, out, "d = dex_mod_int(d, a);")
 	assertContains(t, out, "dex_double_to_int(e)")
+}
+
+// A double literal reaches C as a double: Go's %g wrote 3.0 as 3, an int in
+// C, so 3.0 / 2.0 with no call around the divisor divided as ints.
+func TestCDoubleIsAlwaysADouble(t *testing.T) {
+	for v, want := range map[float64]string{
+		3:                      "3.0",
+		-0.5:                   "-0.5",
+		0.1:                    "0.1",
+		1e21:                   "1e+21",
+		5e-324:                 "5e-324",
+		0.30000000000000004:    "0.30000000000000004",
+		1.7976931348623157e308: "1.7976931348623157e+308",
+	} {
+		if got := cDouble(v); got != want {
+			t.Errorf("cDouble(%v) = %q, want %q", v, got, want)
+		}
+	}
+	if got := cDouble(math.Inf(1)); got != "__builtin_inf()" {
+		t.Errorf("+Inf = %q", got)
+	}
+	if got := cDouble(math.NaN()); got != `__builtin_nan("")` {
+		t.Errorf("NaN = %q", got)
+	}
+}
+
+// Double division follows IEEE 754: no divisor check, plain / and /=. An
+// integer divisor keeps its check.
+func TestDoubleDivisionIsUnchecked(t *testing.T) {
+	out := generate(t, `fn main(): void {
+		let a: double = 1.0
+		let b: double = a / 0.0
+		a /= b
+		let i: int = 6
+		let j: int = i / 2
+	}`)
+	assertNotContains(t, out, "dex_check_nonzero_double")
+	assertContains(t, out, "(a / 0.0)")
+	assertContains(t, out, "a /= b")
+	assertContains(t, out, "dex_div_int(")
+}
+
+// Printing a double gives the text interpolation gives: the shortest that
+// reads back as the same double, not %f's six places.
+func TestPrintedDoubleIsItsShortestText(t *testing.T) {
+	out := generate(t, `import "fmt"
+	fn main(): void {
+		let d: double = 0.5
+		fmt.println(d)
+		fmt.print(d)
+		fmt.println([d])
+	}`)
+	assertContains(t, out, "dex_print_double(d, 1)")
+	assertContains(t, out, "dex_print_double(d, 0)")
+	assertNotContains(t, out, `printf("%f`)
 }

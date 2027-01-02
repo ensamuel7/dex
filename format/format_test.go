@@ -295,6 +295,16 @@ func TestKeepsHowAnEscapeIsSpelled(t *testing.T) {
 	}
 }
 
+func TestKeepsHowANumberIsSpelled(t *testing.T) {
+	src := "fn f(): void {\n" +
+		"    let a: int = 1_000_000\n" +
+		"    let b: double = 2.5E-3 + 1e21 + 6.02e+2_3\n" +
+		"}\n"
+	if got := format(t, src); got != src {
+		t.Errorf("numbers changed:\n got %q\nwant %q", got, src)
+	}
+}
+
 // TestRefusesWhatItCannotLex is the contract the CLI depends on: an error means
 // the caller leaves the file alone.
 func TestRefusesWhatItCannotLex(t *testing.T) {

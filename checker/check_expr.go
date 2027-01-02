@@ -1168,6 +1168,9 @@ func (c *Checker) checkExprKind(expr ast.Expr) (ast.Type, error) {
 		// Unqualified call: user-defined function
 		sig, ok := c.funcs[e.Name]
 		if !ok {
+			if conv, ok := typeConversions[e.Name]; ok {
+				return 0, c.errAt(e.Pos, "undefined function '%s': a conversion to %s is %s", e.Name, e.Name, conv)
+			}
 			return 0, c.errAt(e.Pos, "undefined function '%s'", e.Name)
 		}
 		if err := c.bindArgs(e, sig); err != nil {
@@ -1257,4 +1260,12 @@ func (c *Checker) inferLambdaReturn(e *ast.LambdaExpr) error {
 	}
 	e.InferReturn = false
 	return nil
+}
+
+// typeConversions names the conversion a call spelled like a type would have
+// meant. int(x) parses as a call, because a function may be named int, so a
+// program reaching for a cast is told where the conversion is.
+var typeConversions = map[string]string{
+	"int": "num.toInt(x)", "long": "num.toLong(x)", "double": "num.toDouble(x)",
+	"char": "num.toChar(x)", "string": "x as string",
 }

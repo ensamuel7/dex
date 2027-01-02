@@ -19,7 +19,7 @@ func TestCodegenExternalCallsTheCSymbolDirectly(t *testing.T) {
 		let d: double = cmath.hypot(3.0, 4.0)
 		let n: int = cmath.absInt(7)
 	}`)
-	assertContains(t, out, "hypot(3, 4)")
+	assertContains(t, out, "hypot(3.0, 4.0)")
 	// The declared name is not what gets called; the C symbol is.
 	assertContains(t, out, "abs(7)")
 	if strings.Contains(out, "absInt(") {
@@ -207,7 +207,7 @@ func TestCodegenExternalOutParams(t *testing.T) {
 	assertContains(t, out, "memcpy(&_dex_written")
 	assertContains(t, out, "db = dex_handle_new(_dex_written, dex_handle_close_sq_Db)")
 	assertContains(t, out, "if (_dex_old) { dex_release(_dex_old); }")
-	assertContains(t, out, "frexp(8, &e)")
+	assertContains(t, out, "frexp(8.0, &e)")
 	assertContains(t, out, `sqlite3_open(":memory:", NULL)`)
 }
 
